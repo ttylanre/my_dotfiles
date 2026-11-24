@@ -1,0 +1,5 @@
+/* Only loaded when TRANSPARENT_PAGES = True in config.py */
+html,
+body {
+  background: transparent !important;
+}

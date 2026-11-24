@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>start</title>
+    <style>
+      :root {
+        --text: #cdd6f4;
+        --accent: #cba6f7;
+        --dim: #6c7086;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: transparent;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+        color: var(--text);
+      }
+      main {
+        text-align: center;
+      }
+      h1 {
+        font-weight: 300;
+        letter-spacing: 0.35em;
+        color: var(--accent);
+        margin: 0 0 0.4em;
+      }
+      #clock {
+        font-size: 3rem;
+        font-weight: 200;
+        opacity: 0.9;
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        gap: 0.6em 2em;
+        margin-top: 2.5em;
+        color: var(--dim);
+        font-size: 0.9rem;
+        justify-content: center;
+      }
+      kbd {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>qutebrowser</h1>
+      <div id="clock"></div>
+      <div class="keys">
+        <span><kbd>o</kbd> open</span>
+        <span><kbd>f</kbd> follow</span>
+        <span><kbd>gb</kbd> bookmarks</span>
+        <span><kbd>/</kbd> search</span>
+        <span><kbd>Ctrl+e</kbd> nvim</span>
+        <span><kbd>xx</kbd> hide ui</span>
+      </div>
+    </main>
+    <script>
+      const el = document.getElementById("clock");
+      const tick = () =>
+        (el.textContent = new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }));
+      tick();
+      setInterval(tick, 1000);
+    </script>
+  </body>
+</html>
