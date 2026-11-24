@@ -149,7 +149,7 @@ layout {
 // ── Animations ──────────────────────────────────────────────────────────────
 animations {
     // Set to 3.0 when you want to inspect the shaders in slow motion
-    slowdown 2.0
+    slowdown 1.0
 
     // ── Window open: tilt-in ─────────────────────────────────────
     // Starts tipped back in perspective and slightly small, then swings
@@ -355,7 +355,6 @@ workspace "\u{f120}"
 workspace "\u{f0ac}"
 workspace "\u{f121}"
 workspace "stash"
-workspace "swallowed"
 
 // Pin workspaces to a monitor (optional):
 // workspace "\u{f0ac}" { open-on-output "HDMI-A-1"; }
@@ -549,6 +548,7 @@ window-rule {
 // ·· Workspace  (terminal) ··
 window-rule {
     match app-id=r#"^kitty$"#
+    match app-id=r#"^foot"#
     open-on-workspace "\u{f120}"
     open-maximized true
     opacity 0.8
@@ -669,35 +669,43 @@ binds {
     // ── LAUNCHERS & APPLICATIONS ────────────────────────────────────────────
     // ────────────────────────────────────────────────────────────────────────
     Mod+Slash hotkey-overlay-title="Keybindings" {
-        spawn "kitty" "--class" "tui-overlay" "-e" "niri-keybinds"
+        spawn "footclient" "--class" "tui-overlay" "-e" "niri-keybinds"
     }
 
-    Mod+Return { spawn "default-terminal"; }
+	Mod+Return { spawn "default-terminal"; }
     Mod+Alt+Return { spawn "default-terminal" "-e" "tmux" "new-session" "-A" "-s" "main"; }
 
     // Scratchpad terminal
-    Mod+S { spawn "kitty" "--class" "scratchpad" "-e" "tmux" "new-session" "-A" "-s" "scratchpad"; }
+    Mod+S { spawn "footclient" "--class" "scratchpad" "-e" "tmux" "new-session" "-A" "-s" "scratchpad"; }
 
-    Mod+B { spawn "default-browser"; }
-    Mod+Shift+Alt+B hotkey-overlay-title="Open Private Browser" { spawn "default-browser-private"; }
+    Mod+Alt+Shift+2 hotkey-overlay-title="Open Private Browser" { spawn "default-browser-private"; }
 
-    Mod+E { spawn "default-fm"; }
     Mod+C { spawn "default-editor"; }
-    Mod+Shift+S hotkey-overlay-title="Edit niri config" { spawn-sh "kitty nvim ~/.config/niri/config.kdl"; }
+    Mod+Shift+S hotkey-overlay-title="Edit niri config" { spawn-sh "footclient nvim ~/.config/niri/config.kdl"; }
 
+    // ────────────────────────────────────────────────────────────────────────
     // ── PINNED APPS (taskbar-style: focus / cycle / launch) ─────────────────
-    Mod+1 { spawn "focus-or-launch" "kitty" "default-terminal"; }
+    // ────────────────────────────────────────────────────────────────────────
+    Mod+1 { spawn "focus-or-launch" "footclient" "default-terminal"; }
     Mod+2 { spawn "focus-or-launch" "firefox" "default-browser"; }
-    Mod+3 { spawn "focus-or-launch" "com.microsoft.VSCode" "code"; }
-    Mod+4 { spawn "focus-or-launch" "thunar" "default-fm"; }
-    Mod+5 { spawn "focus-or-launch" "vesktop" "vesktop"; }
-    Mod+6 { spawn "focus-or-launch" "org.pwmt.zathura" "zathura"; }
+    Mod+3 { spawn "focus-or-launch" "thunar" "default-fm"; }
+    Mod+4 { spawn "focus-or-launch" "org.qutebrowser.qutebrowser" "qutebrowser"; }
+	Mod+5 { spawn "focus-or-launch" "kitty" "kitty"; }
+    //Mod+5 { spawn "focus-or-launch" "com.microsoft.VSCode" "code"; }
+    //Mod+6 { spawn "focus-or-launch" "org.pwmt.zathura" "zathura"; }
+
+    // WINDOWS STYLE NEW PINNED APPS INSTANCE ─────────────────
+    Mod+Shift+1 { spawn "default-terminal"; }
+    Mod+Shift+2 { spawn "default-browser"; }
+    Mod+Shift+3 { spawn "default-fm"; }
+    Mod+Shift+4 { spawn "qutebrowser"; }
+    Mod+Shift+5 { spawn "kitty"; }
 
     Mod+D { spawn-sh "pkill fuzzel || fuzzel"; }
     Mod+Comma hotkey-overlay-title="Show Emojis" repeat=false { spawn-sh "pkill fuzzel || fuzzel-emoji"; }
 
     Mod+V { spawn "cliphist-picker"; }
-    Mod+W repeat=false { spawn "kitty" "--class" "tui-overlay" "-e" "bash" "-lc" "exec \"$HOME/.local/bin/wallpaper-picker.sh\""; }
+    Mod+W repeat=false { spawn "footclient" "--class" "tui-overlay" "-e" "bash" "-lc" "exec \"$HOME/.local/bin/wallpaper-picker.sh\""; }
     Mod+Alt+W hotkey-overlay-title="Random Wallpaper" { spawn "random-wallpaper"; }
 
     // Cycle night light (Off → 4500K → 3500K → 2700K)
@@ -716,12 +724,12 @@ binds {
     Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
 
     // System-management TUIs
-    Mod+Ctrl+P { spawn "kitty" "--class" "tui-overlay" "-e" "pkg-manage"; }
-    Mod+Ctrl+A { spawn "kitty" "--class" "tui-overlay" "-e" "wiremix"; }
-    Mod+Ctrl+B { spawn "kitty" "--class" "tui-overlay" "-e" "bluetui"; }
-    Mod+Ctrl+W { spawn-sh "NEWT_COLORS=$(tr '\\n' ' ' < ~/.config/nmtui/theme) kitty --class tui-overlay -e nmtui"; }
-    Mod+Ctrl+S { spawn "kitty" "--class" "tui-overlay" "-e" "btop"; }
-    Mod+Ctrl+D { spawn "kitty" "--class" "tui-overlay" "-e" "lazydocker"; }
+    Mod+Ctrl+P { spawn "footclient" "--class" "tui-overlay" "-e" "pkg-manage"; }
+    Mod+Ctrl+A { spawn "footclient" "--class" "tui-overlay" "-e" "wiremix"; }
+    Mod+Ctrl+B { spawn "footclient" "--class" "tui-overlay" "-e" "bluetui"; }
+    Mod+Ctrl+W { spawn-sh "NEWT_COLORS=$(tr '\\n' ' ' < ~/.config/nmtui/theme) footclient --class tui-overlay -e nmtui"; }
+    Mod+Ctrl+S { spawn "footclient" "--class" "tui-overlay" "-e" "btop"; }
+    Mod+Ctrl+D { spawn "footclient" "--class" "tui-overlay" "-e" "lazydocker"; }
     Mod+Ctrl+N { spawn "swaync-client" "-t" "-sw"; }
 
     // ────────────────────────────────────────────────────────────────────────
@@ -929,7 +937,7 @@ spawn-at-startup "wl-paste" "--type" "image" "--watch" "cliphist" "store"
 // Misc
 spawn-at-startup "niri-screen-time" "-daemon"
 spawn-at-startup "wname" "LG4D"                        // Java-app compositor-name hack
-spawn-at-startup "python3 ~/.local/bin/niri-swallow.py"
+spawn-at-startup "~/.local/bin/niri-swallow"
 
 // If you want niri-managed X11 apps again, delete the `xwayland-satellite { off }`
 // block above and the DISPLAY line in `environment`; niri will spawn it on demand.

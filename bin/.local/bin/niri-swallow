@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# niri-swallow: dwm-style window swallowing for niri (tmux-aware)
+
+TERMINALS='^(kitty|foot|Alacritty)$' # terminal app-ids that can be swallowed
+EXCLUDE='^(mpv-never-swallow)$'      # child app-ids that should NOT swallow (edit me)
+STASH="stash"
+
+declare -A seen swallowed # seen[id]=1 ; swallowed[child_id]=parent_id
+
+ppid_of() { ps -o ppid= -p "$1" 2>/dev/null | tr -d ' '; }
+
+# " 123 45 1 " : the pid and all its ancestors, space-delimited
+ancestors() {
+	local p=$1 out=" $1"
+	while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+		p=$(ppid_of "$p")
+		[ -n "$p" ] && out+=" $p"
+	done
+	echo "$out "
+}
+
+descends_from() { # descends_from <pid> <ancestor-pid>
+	[[ $(ancestors "$1") == *" $2 "* ]]
+}
+
+# tmux session id whose pane contains one of the ancestors (empty if none)
+tmux_session_of() {
+	command -v tmux >/dev/null || return
+	tmux list-panes -a -F '#{pane_pid} #{session_id}' 2>/dev/null |
+		while read -r pp sid; do
+			if [[ $1 == *" $pp "* ]]; then
+				echo "$sid"
+				break
+			fi
+		done
+}
+
+# is the child (given its ancestor string) running inside terminal window pid $2?
+inside_terminal() {
+	local anc=$1 tpid=$2 sid cp
+	[[ $anc == *" $tpid "* ]] && return 0 # plain shell in the terminal
+	sid=$(tmux_session_of "$anc")
+	[ -n "$sid" ] || return 1
+	for cp in $(tmux list-clients -t "$sid" -F '#{client_pid}' 2>/dev/null); do
+		descends_from "$cp" "$tpid" && return 0 # tmux client lives in that terminal
+	done
+	return 1
+}
+
+swallow() {
+	local child=$1 wins capp cpid cws cfloat anc tid tpid tws twidth
+	sleep 0.2
+	wins=$(niri msg --json windows)
+	read -r capp cpid cws cfloat < <(jq -r --argjson c "$child" '
+    .[] | select(.id == $c)
+    | "\(.app_id // "-") \(.pid) \(.workspace_id) \(.is_floating)"' <<<"$wins")
+
+	[ -n "$cpid" ] || return
+	[[ $capp =~ $TERMINALS ]] && return
+	[[ $capp =~ $EXCLUDE ]] && return
+	[ "$cfloat" = "true" ] && return
+
+	anc=$(ancestors "$cpid")
+
+	while read -r tid tpid tws twidth; do
+		[ -n "$tid" ] || continue
+		[ "$tws" = "$cws" ] || continue
+		if inside_terminal "$anc" "$tpid"; then
+			niri msg action move-window-to-workspace --window-id "$tid" "$STASH"
+			niri msg action focus-window --id "$child"
+			niri msg action set-column-width "$twidth"
+			swallowed[$child]=$tid
+			return
+		fi
+	done < <(jq -r --arg re "$TERMINALS" '
+    .[] | select((.app_id // "") | test($re)) | select(.is_floating | not)
+    | "\(.id) \(.pid) \(.workspace_id) \(.layout.tile_size[0] | floor)"' <<<"$wins")
+}
+
+unswallow() {
+	local child=$1 parent=${swallowed[$child]} idx
+	unset "swallowed[$child]"
+	niri msg --json windows | jq -e --argjson p "$parent" 'any(.[]; .id == $p)' >/dev/null || return
+	idx=$(niri msg --json workspaces | jq -r '.[] | select(.is_focused) | .idx')
+	niri msg action move-window-to-workspace --window-id "$parent" "$idx"
+	niri msg action focus-window --id "$parent"
+}
+
+niri msg --json event-stream | while read -r line; do
+	case $(jq -r 'keys[0]' <<<"$line") in
+	WindowsChanged)
+		while read -r id; do seen[$id]=1; done \
+			< <(jq -r '.WindowsChanged.windows[].id' <<<"$line")
+		;;
+	WindowOpenedOrChanged)
+		id=$(jq -r '.WindowOpenedOrChanged.window.id' <<<"$line")
+		[ -n "${seen[$id]}" ] && continue
+		seen[$id]=1
+		swallow "$id"
+		;;
+	WindowClosed)
+		id=$(jq -r '.WindowClosed.id' <<<"$line")
+		[ -n "${swallowed[$id]}" ] && unswallow "$id"
+		unset "seen[$id]"
+		;;
+	esac
+done

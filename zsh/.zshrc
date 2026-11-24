@@ -46,8 +46,8 @@ if (( IS_TERMUX )); then
 else
     export MANPATH="/usr/local/man:${MANPATH:-}"
 fi
-export TERMINAL="kitty"
-export BROWSER="qutebrowser"
+export TERMINAL="footclient"
+export BROWSER="firefox"
 export FILEMANAGER="thunar"
 # export TERM="xterm-256color"
 
@@ -304,6 +304,7 @@ fi
         niriconf      $HOME/.config/niri/config.kdl
         starshipconf  $HOME/.config/starship.toml
         kittyconf     $HOME/.config/kitty/kitty.conf
+		footconf      $HOME/.config/foot/foot.ini
         dwmconf       $HOME/suckless-meta/dwm/config.def.h
     )
     local -A dirs=(
@@ -454,6 +455,20 @@ pkgr() {
 		[[ -n $pkgs ]] && sudo pacman -Rns ${=pkgs}
 }
 fi
+
+fastfetch() {
+    # Check current env OR query tmux's client environment directly if inside tmux
+    local is_kitty="$KITTY_WINDOW_ID"
+    if [[ -z "$is_kitty" && -n "$TMUX" ]]; then
+        is_kitty=$(tmux show-environment KITTY_WINDOW_ID 2>/dev/null | grep -v '^-' | cut -d= -f2)
+    fi
+
+    if [[ -n "$is_kitty" || "$TERM" == "xterm-kitty" ]]; then
+        command fastfetch --logo-type kitty "$@"
+    else
+        command fastfetch --logo-type sixel "$@"
+    fi
+}
 
 # serve [PORT] — serve the current directory over HTTP (default 8000)
 serve() { python3 -m http.server "${1:-8000}"; }
@@ -787,6 +802,30 @@ _cmd_timer_precmd() {
 add-zsh-hook preexec _cmd_timer_preexec
 add-zsh-hook precmd  _cmd_timer_precmd
 
+# --- Semantic prompt markers for foot (OSC 133) -------------
+# A = prompt start (prompt-prev/next), C = command output start, D = command finished
+_osc133_preexec() { print -n '\e]133;C\e\\' }
+_osc133_precmd()  { print -n '\e]133;D\e\\\e]133;A\e\\' }
+
+add-zsh-hook preexec _osc133_preexec
+add-zsh-hook precmd  _osc133_precmd
+
+# --- Report working directory to foot (OSC 7) ---------------
+# Lets spawn-terminal (Ctrl+Shift+i) open new windows in the current directory.
+# Path is percent-encoded; skipped inside subshells.
+osc7-pwd() {
+    emulate -L zsh               # also sets localoptions for us
+    setopt extendedglob
+    local LC_ALL=C
+    printf '\e]7;file://%s%s\e\\' $HOST ${PWD//(#m)([^@-Za-z&-;_~])/%${(l:2::0:)$(([##16]#MATCH))}}
+}
+
+chpwd-osc7-pwd() {
+    (( ZSH_SUBSHELL )) || osc7-pwd
+}
+
+add-zsh-hook chpwd chpwd-osc7-pwd
+osc7-pwd                         # report the starting directory too (chpwd only fires on cd)
 # --- Sync Wayland/niri variables into tmux panes ------------
 # (tmux show-environment accepts ONE variable per call, so loop)
 if [[ -n $TMUX ]]; then
@@ -795,7 +834,6 @@ if [[ -n $TMUX ]]; then
     done
     unset _var
 fi
-
 
 # ------------------------------------------------------------
 # 11. LOCAL OVERRIDES & STARTUP BANNER
