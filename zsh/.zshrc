@@ -177,7 +177,44 @@ has eza && zstyle ':fzf-tab:complete:(cd|z|zi|ls|eza):*' fzf-preview 'eza -1 --c
 # ------------------------------------------------------------
 # 6. TOOL INITIALISATION
 # ------------------------------------------------------------
+# Starship Initialisation
 has starship && eval "$(starship init zsh)"
+
+# Transient Prompt ------------------------------------------------------------
+# What the old prompts collapse into
+TRANSIENT_PROMPT='%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+
+zle-line-init() {
+  emulate -L zsh
+  [[ $CONTEXT == start ]] || return 0
+
+  while true; do
+    zle .recursive-edit
+    local -i ret=$?
+    [[ $ret == 0 && $KEYS == $'\4' ]] || break
+    [[ -o ignore_eof ]] || exit 0
+  done
+
+  local saved_prompt=$PROMPT
+  local saved_rprompt=$RPROMPT
+  PROMPT=$TRANSIENT_PROMPT
+  RPROMPT=''
+  zle .reset-prompt
+  PROMPT=$saved_prompt
+  RPROMPT=$saved_rprompt
+
+  if (( ret )); then
+    zle .send-break
+  else
+    zle .accept-line
+  fi
+  return ret
+}
+
+zle -N zle-line-init
+# Transient Prompt End ----------------------------------------------------------
+
+# Zoxide Initialisation
 has zoxide   && eval "$(zoxide init zsh)"      # provides `z` and `zi`
 
 # bat is called `batcat` on Debian/Ubuntu
@@ -494,8 +531,12 @@ preview() {
 
 # fe — fuzzy-find a file and edit it
 fe() {
-    local f
-    f=$(fzf --query="$*" --preview "${FZF_FILE_PREVIEW:-head -n 200 {}}") && $EDITOR "$f"
+    local f preview
+    preview=${FZF_FILE_PREVIEW:-'head -n 200 {}'}
+    f=$(fzf --query="$*" \
+            --preview "$preview" \
+            --preview-window=wrap \
+            --bind 'ctrl-/:toggle-preview-wrap,ctrl-w:toggle-wrap') && ${EDITOR:-vi} "$f"
 }
 
 # fkill [SIGNAL] — pick processes with fzf and kill them (default SIGTERM)
