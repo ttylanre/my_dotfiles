@@ -165,12 +165,12 @@
     "tooltip-format-ethernet": "{ifname} · {ipaddr}\n↑ {bandwidthUpBytes}  ↓ {bandwidthDownBytes}",
     "tooltip-format-disconnected": "No network connection",
     "tooltip-format-disabled": "Network disabled",
-    "on-click": "pkill nmtui || kitty --class tui-overlay -e nmtui-dark",
+    "on-click": "pkill nmtui || footclient --class tui-overlay -e nmtui-dark",
     "menu": "on-click-right",
     "menu-file": "~/.config/waybar/context/network.xml",
     "menu-actions": {
       "action-1": "bash -c '[[ $(nmcli radio wifi) == enabled ]] && nmcli radio wifi off || nmcli radio wifi on'",
-      "action-2": "kitty --class tui-overlay -e nmtui-dark",
+      "action-2": "footclient --class tui-overlay -e nmtui-dark",
       "action-3": "nm-connection-editor"
     }
   },
@@ -291,7 +291,7 @@
     "hide-empty-text": true,
     "interval": 1800,
     "return-type": "json",
-    "on-click": "kitty -e bash -c 'yay -Syu || sudo pacman -Syu'"
+    "on-click": "footclient -e bash -c 'yay -Syu || sudo pacman -Syu'"
   },
 
   "tray": {

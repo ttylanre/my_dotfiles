@@ -437,14 +437,31 @@ window-rule {
 
 // ·· Scratchpad terminal (Mod+S) ··
 window-rule {
-    match app-id=r#"^scratchpad$"#
+    match app-id="^scratchpad$"
     open-floating true
-    default-column-width { fixed 1000; }
-    default-window-height { fixed 600; }
-    opacity 0.92
-    background-effect {
+
+    // full width, 40% height, glued to the top edge
+    default-column-width { proportion 1.0; }
+    default-window-height { proportion 0.5; }
+    default-floating-position x=0 y=0 relative-to="top"
+
+    // flush with the screen edge like a real dropdown
+    geometry-corner-radius 0 0 12 12
+    clip-to-geometry true
+    focus-ring { off; }
+    border { off; }
+	background-effect {
+        xray false
         blur true
     }
+
+}
+
+window-rule {
+    match app-id="^foot-popup$"
+    open-floating true
+    default-column-width { proportion 0.75; }
+    default-window-height { proportion 0.75; }
 }
 
 // ·· Wallpaper picker ··
@@ -549,6 +566,7 @@ window-rule {
 window-rule {
     match app-id=r#"^kitty$"#
     match app-id=r#"^foot"#
+    match app-id=r#"konsole$"#
     open-on-workspace "\u{f120}"
     open-maximized true
     opacity 0.8
@@ -676,35 +694,37 @@ binds {
     Mod+Alt+Return { spawn "default-terminal" "-e" "tmux" "new-session" "-A" "-s" "main"; }
 
     // Scratchpad terminal
-    Mod+S { spawn "footclient" "--class" "scratchpad" "-e" "tmux" "new-session" "-A" "-s" "scratchpad"; }
+    Mod+S { spawn "quick-term"; }
 
     Mod+Alt+Shift+2 hotkey-overlay-title="Open Private Browser" { spawn "default-browser-private"; }
 
-    Mod+C { spawn "default-editor"; }
+    //Mod+C { spawn "default-editor"; }
     Mod+Shift+S hotkey-overlay-title="Edit niri config" { spawn-sh "footclient nvim ~/.config/niri/config.kdl"; }
 
     // ────────────────────────────────────────────────────────────────────────
     // ── PINNED APPS (taskbar-style: focus / cycle / launch) ─────────────────
     // ────────────────────────────────────────────────────────────────────────
     Mod+1 { spawn "focus-or-launch" "footclient" "default-terminal"; }
-    Mod+2 { spawn "focus-or-launch" "firefox" "default-browser"; }
+    Mod+2 { spawn "focus-or-launch" "org.qutebrowser.qutebrowser" "default-browser"; }
     Mod+3 { spawn "focus-or-launch" "thunar" "default-fm"; }
-    Mod+4 { spawn "focus-or-launch" "org.qutebrowser.qutebrowser" "qutebrowser"; }
-	Mod+5 { spawn "focus-or-launch" "kitty" "kitty"; }
-    //Mod+5 { spawn "focus-or-launch" "com.microsoft.VSCode" "code"; }
+    Mod+4 { spawn "focus-or-launch" "com.microsoft.VSCode" "code"; }
+    Mod+5 { spawn "focus-or-launch" "firefox" "firefox"; }
+	Mod+6 { spawn "focus-or-launch" "kitty" "kitty"; }
     //Mod+6 { spawn "focus-or-launch" "org.pwmt.zathura" "zathura"; }
 
     // WINDOWS STYLE NEW PINNED APPS INSTANCE ─────────────────
     Mod+Shift+1 { spawn "default-terminal"; }
     Mod+Shift+2 { spawn "default-browser"; }
     Mod+Shift+3 { spawn "default-fm"; }
-    Mod+Shift+4 { spawn "qutebrowser"; }
+    Mod+Shift+4 { spawn "code"; }
     Mod+Shift+5 { spawn "kitty"; }
+    Mod+Shift+6 { spawn "firefox"; }
 
     Mod+D { spawn-sh "pkill fuzzel || fuzzel"; }
     Mod+Comma hotkey-overlay-title="Show Emojis" repeat=false { spawn-sh "pkill fuzzel || fuzzel-emoji"; }
 
     Mod+V { spawn "cliphist-picker"; }
+    Mod+T { spawn "/home/lanre/.local/bin/foot-tmux"; }  //instant tmux session/window/pane switcher (similar to Kitty's session / window switcher)
     Mod+W repeat=false { spawn "footclient" "--class" "tui-overlay" "-e" "bash" "-lc" "exec \"$HOME/.local/bin/wallpaper-picker.sh\""; }
     Mod+Alt+W hotkey-overlay-title="Random Wallpaper" { spawn "random-wallpaper"; }
 
@@ -727,7 +747,7 @@ binds {
     Mod+Ctrl+P { spawn "footclient" "--class" "tui-overlay" "-e" "pkg-manage"; }
     Mod+Ctrl+A { spawn "footclient" "--class" "tui-overlay" "-e" "wiremix"; }
     Mod+Ctrl+B { spawn "footclient" "--class" "tui-overlay" "-e" "bluetui"; }
-    Mod+Ctrl+W { spawn-sh "NEWT_COLORS=$(tr '\\n' ' ' < ~/.config/nmtui/theme) footclient --class tui-overlay -e nmtui"; }
+	Mod+Ctrl+W { spawn "footclient" "--class" "tui-overlay" "-e" "nmtui-dark"; }
     Mod+Ctrl+S { spawn "footclient" "--class" "tui-overlay" "-e" "btop"; }
     Mod+Ctrl+D { spawn "footclient" "--class" "tui-overlay" "-e" "lazydocker"; }
     Mod+Ctrl+N { spawn "swaync-client" "-t" "-sw"; }
@@ -877,6 +897,23 @@ binds {
     Mod+Shift+WheelScrollUp   { focus-column-left; }
     Mod+WheelScrollRight      { focus-column-right; }
     Mod+WheelScrollLeft       { focus-column-left; }
+	Mod+MouseMiddle           { spawn "quick-term"; }
+
+    // Plain thumb buttons: glide across columns one-handed
+    MouseBack                 { focus-column-right; }
+    MouseForward              { focus-column-left; }
+
+    // Mod + thumb: physically carry your active column left or right
+    Mod+MouseBack             { move-column-right; }
+    Mod+MouseForward          { move-column-left; }
+
+    // Ctrl + thumb: stack/unstack windows into vertical columns (consume & expel)
+    Ctrl+MouseBack            { consume-or-expel-window-right; }
+    Ctrl+MouseForward         { consume-or-expel-window-left; }
+
+    // Shift + thumb: cycle column width presets (e.g. 1/3, 1/2, 2/3) or maximize
+    Shift+MouseBack           { switch-preset-column-width; }
+    Shift+MouseForward        { maximize-column; }
 
     // ────────────────────────────────────────────────────────────────────────
     // ── HARDWARE (SwayOSD) ──────────────────────────────────────────────────
