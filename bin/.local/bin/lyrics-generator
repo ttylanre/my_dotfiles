@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+
+find "$HOME/Music" -type f \( \
+  -iname "*.opus" -o -iname "*.mp3" -o -iname "*.flac" \
+  -o -iname "*.m4a" -o -iname "*.ogg" -o -iname "*.wav" \
+\) -print0 | while IFS= read -r -d '' audio; do
+  base="${audio%.*}"
+  lrc="${base}.lrc"
+
+  [[ -f "$lrc" ]] && continue
+
+  # Clean query: replace underscores with spaces and strip common YouTube/remix tags
+  query="$(basename "$base" | tr '_' ' ' | sed -E \
+    -e 's/\([^)]*\)//g' \
+    -e 's/\[[^]]*\]//g' \
+    -e 's/\b(super )?slowed( \+ reverb| and reverb| reverb| to perfection)?\b//gi' \
+    -e 's/\bsped up\b//gi' \
+    -e 's/\b(official )?(audio|video|visualiser|visualizer|lyrics?)\b//gi' \
+    -e 's/\b(hardstyle )?remix\b//gi' \
+    -e 's/\b(gym motivation|car music)\b//gi' \
+    -e 's/ft\..*$//gi' \
+    -e 's/[[:space:]]+/ /g; s/^[[:space:]-]+|[[:space:]-]+$//g')"
+
+  echo "Fetching lyrics for: $query"
+
+  if syncedlyrics --synced-only "$query" -o "$lrc"; then
+    [[ ! -s "$lrc" ]] && rm -f "$lrc"
+  else
+    rm -f "$lrc"
+  fi
+done

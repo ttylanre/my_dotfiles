@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Upload last command output to paste.rs, choose a file extension via fuzzel, copy the URL.
+# Delete a paste with: curl -X DELETE https://paste.rs/<paste-id>
+f=$(mktemp) || exit 1
+trap 'rm -f "$f"' EXIT
+
+# Strip ANSI escape codes
+sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' > "$f"
+
+if [ ! -s "$f" ]; then
+  notify-send "paste.rs" "No command output captured"
+  exit 1
+fi
+
+ext=$(printf 'txt\nsh\npy\nrs\njson\nyaml\ndiff\nlog\n' | fuzzel --dmenu --prompt 'paste.rs ext> ')
+[ -z "$ext" ] && exit 0
+
+url=$(curl -sS --data-binary @"$f" https://paste.rs 2>&1 | tr -d '\r\n')
+
+if [[ "$url" == https://* ]]; then
+  [ "$ext" != "txt" ] && url="${url}.${ext}"
+  printf '%s' "$url" | wl-copy
+  notify-send "paste.rs" "Copied: $url"
+else
+  notify-send "paste.rs failed" "$url"
+  exit 1
+fi

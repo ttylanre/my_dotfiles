@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+topic=$(tr -d '[:space:]')
+[ -z "$topic" ] && exit 0
+
+export MANPAGER="less -R"
+exec footclient -e man "$topic"

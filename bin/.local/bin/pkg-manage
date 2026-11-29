@@ -1,60 +1,86 @@
 #!/usr/bin/env bash
+set -uo pipefail
 
-# Minimal Header
-gum style \
-  --foreground 212 --border-foreground 212 --border rounded \
-  --align center --width 50 --padding "0 2" \
-  "PACKAGE MANAGER"
+for cmd in gum fzf yay pacman; do
+	command -v "$cmd" >/dev/null || {
+		echo "missing dependency: $cmd" >&2
+		exit 1
+	}
+done
 
-# Core Actions
-MODE=$(gum choose --cursor="> " \
-  "Install Packages (Instant Fuzzy)" \
-  "Remove Installed" \
-  "Update System" \
-  "Clean Cache & Orphans")
+header() {
+	clear
+	gum style --foreground 212 --border-foreground 212 --border rounded \
+		--align center --width 50 --padding "0 2" "PACKAGE MANAGER"
+}
 
-case "$MODE" in
-  "Install Packages (Instant Fuzzy)")
-    # Combine official repos + AUR packages into a single stream straight into fzf
-    # Uses yay's package list cache / RPC lookup fallback
-SELECTED=$(yay -Ssq "$QUERY" | fzf -m \
-      --preview 'yay -Si {} 2>/dev/null || yay -Ai {}' \
-      --preview-window=right:60%:wrap \
-      --header="[TAB: Multi-select | ENTER: Install]" \
-      --prompt="Install > ")
+pause() { gum input --placeholder "Press enter to continue..." >/dev/null; }
 
-    if [ -n "$SELECTED" ]; then
-      yay -S $SELECTED
-    fi
-    ;;
+install_pkgs() {
+	local aur_cmd='q={q}; [ ${#q} -ge 2 ] && yay -Ssqa -- "$q" || true'
+	local -a pkgs
+	mapfile -t pkgs < <(
+		pacman -Slq | fzf -m --ansi \
+			--prompt="Repo > " \
+			--header=$'TAB select · ENTER install · ctrl-a AUR search · ctrl-r back to repo' \
+			--preview='yay -Si {} 2>/dev/null' \
+			--preview-window=right:60%:wrap \
+			--bind='start:unbind(change)' \
+			--bind="ctrl-a:disable-search+change-prompt(AUR > )+clear-query+reload(true)+rebind(change)" \
+			--bind="change:reload:sleep 0.2; $aur_cmd" \
+			--bind='ctrl-r:unbind(change)+enable-search+change-prompt(Repo > )+clear-query+reload(pacman -Slq)'
+	)
+	[ ${#pkgs[@]} -gt 0 ] && yay -S --needed "${pkgs[@]}"
+}
 
-  "Remove Installed")
-    SELECTED=$(pacman -Qeq | fzf -m \
-      --preview 'pacman -Qi {}' \
-      --preview-window=right:60%:wrap \
-      --header="[TAB: Multi-select | ENTER: Remove]" \
-      --prompt="Remove > ")
+remove_pkgs() {
+	local -a pkgs
+	mapfile -t pkgs < <(
+		pacman -Qeq | fzf -m \
+			--prompt="Remove > " \
+			--header="TAB select · ENTER remove" \
+			--preview='pacman -Qi {}' \
+			--preview-window=right:60%:wrap
+	)
+	[ ${#pkgs[@]} -gt 0 ] && sudo pacman -Rns "${pkgs[@]}"
+}
 
-    if [ -n "$SELECTED" ]; then
-      sudo pacman -Rns $SELECTED
-    fi
-    ;;
+update_system() {
+	yay -Syu
+	local n
+	n=$(pacman -Qq | wc -l)
+	gum style --foreground 114 "Done. $n packages installed."
+}
 
-  "Update System")
-    yay -Syu
-    ;;
+clean_system() {
+	local -a orphans
+	mapfile -t orphans < <(pacman -Qtdq)
+	if [ ${#orphans[@]} -gt 0 ]; then
+		gum style --foreground 196 "Orphans:"
+		printf '  • %s\n' "${orphans[@]}"
+		gum confirm "Remove these orphans?" && sudo pacman -Rns "${orphans[@]}"
+	else
+		gum style --foreground 114 "No orphans."
+	fi
 
-  "Clean Cache & Orphans")
-    ORPHANS=$(pacman -Qtdq)
-    if [ -n "$ORPHANS" ]; then
-      gum style --foreground 196 "Removing orphans:"
-      echo "$ORPHANS" | sed 's/^/  • /'
-      sudo pacman -Rns $ORPHANS
-    fi
-    yay -Sc
-    ;;
+	if command -v paccache >/dev/null; then
+		gum confirm "Keep last 2 versions of cached packages?" && sudo paccache -rk2
+	else
+		yay -Sc
+	fi
+}
 
-  *)
-    exit 0
-    ;;
-esac
+while true; do
+	header
+	MODE=$(gum choose --cursor="> " \
+		"Install" "Remove" "Update" "Clean" "Quit") || exit 0
+
+	case "$MODE" in
+	Install) install_pkgs ;;
+	Remove) remove_pkgs ;;
+	Update) update_system ;;
+	Clean) clean_system ;;
+	*) exit 0 ;;
+	esac
+	pause
+done

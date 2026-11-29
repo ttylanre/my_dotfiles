@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+APP=scratchpad
+
+wins=$(niri msg --json windows)
+id=$(jq -r --arg a "$APP" '[.[] | select(.app_id==$a)][0].id // empty' <<<"$wins")
+
+# Not running yet: start it
+if [ -z "$id" ]; then
+	exec footclient --app-id="$APP" --override=pad=0x0 --override=colors-dark.alpha=0.95 -e tmux new-session -A -s scratchpad
+fi
+
+focused=$(jq -r --argjson i "$id" '.[] | select(.id==$i) | .is_focused' <<<"$wins")
+
+if [ "$focused" = "true" ]; then
+	# focused: hide it on the parked workspace
+	niri msg action move-window-to-workspace --window-id "$id" --focus false stash
+else
+	# bring it to the current workspace and focus it
+	idx=$(niri msg --json workspaces | jq -r '.[] | select(.is_focused) | .idx')
+	niri msg action move-window-to-workspace --window-id "$id" --focus false "$idx"
+	niri msg action focus-window --id "$id"
+fi

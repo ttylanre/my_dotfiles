@@ -80,6 +80,10 @@ filename=$(basename "$selected")
 blurred_path="$DIR/blur_$filename"
 
 # Runs fully detached (own session) so it survives the terminal closing
-setsid -f bash -c '
+#setsid -f bash -c '
+#  magick "$1" -blur 0x9 "$2" && awww img -n overview-wall "$2"
+#' _ "$selected" "$blurred_path" &>/dev/null
+# Generate blurred copy and set it on the overview-wall target
+niri msg action spawn -- bash -c '
   magick "$1" -blur 0x9 "$2" && awww img -n overview-wall "$2"
-' _ "$selected" "$blurred_path" &>/dev/null
+' _ "$selected" "$blurred_path"

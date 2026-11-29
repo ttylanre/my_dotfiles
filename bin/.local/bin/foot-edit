@@ -1,0 +1,121 @@
+#!/bin/sh
+# ~/.local/bin/foot-edit
+match="$1"
+
+# 1. Split file:line:col
+file="${match%%:*}"
+rest="${match#*:}"
+if [ "$rest" = "$match" ]; then
+	line=1
+	col=1
+else
+	line="${rest%%:*}"
+	col_part="${rest#*:}"
+	if [ "$col_part" = "$rest" ] || [ -z "$col_part" ]; then
+		col=1
+	else
+		col="$col_part"
+	fi
+fi
+
+# 2. Expand leading ~
+case "$file" in
+\~/*) file="$HOME/${file#\~/}" ;;
+esac
+
+# Helper: walk up parent PIDs to find matching Niri window ID
+find_niri_win_for_pid() {
+	p="$1"
+	while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+		wid=$(niri msg -j windows 2>/dev/null | jq -r --argjson pid "$p" '.[] | select(.pid == $pid) | .id' | head -n 1)
+		if [ -n "$wid" ]; then
+			printf '%s' "$wid"
+			return 0
+		fi
+		p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+	done
+	return 1
+}
+
+# 3. Resolve relative paths from the active tmux pane OR focused terminal shell CWD
+if [ "${file#/}" = "$file" ]; then
+	if command -v niri >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+		term_pid=$(niri msg -j focused-window 2>/dev/null | jq -r '.pid // empty')
+		if [ -n "$term_pid" ]; then
+			# Check if focused terminal hosts an attached tmux client
+			if command -v tmux >/dev/null 2>&1; then
+				for cpid in $(pgrep -P "$term_pid" 2>/dev/null) "$term_pid"; do
+					tmux_pane_path=$(tmux list-clients -F '#{client_pid} #{pane_current_path}' 2>/dev/null | awk -v p="$cpid" '$1 == p {print $2; exit}')
+					if [ -n "$tmux_pane_path" ] && [ -e "$tmux_pane_path/$file" ]; then
+						file="$tmux_pane_path/$file"
+						break
+					fi
+				done
+			fi
+			# Fallback: check direct child shell CWD (non-tmux terminal)
+			if [ "${file#/}" = "$file" ]; then
+				for cpid in $(pgrep -P "$term_pid" 2>/dev/null) "$term_pid"; do
+					cwd=$(readlink -f "/proc/$cpid/cwd" 2>/dev/null)
+					if [ -n "$cwd" ] && [ -e "$cwd/$file" ]; then
+						file="$cwd/$file"
+						break
+					fi
+				done
+			fi
+		fi
+	fi
+fi
+
+[ -e "$file" ] || exit 1
+abs_file=$(realpath "$file")
+
+# 4. Open in existing Neovim socket + switch tmux pane/window + focus Niri window
+sock=$(find "${XDG_RUNTIME_DIR:-/tmp}" -maxdepth 2 -name 'nvim.*.0' -type s 2>/dev/null | head -n 1)
+
+if [ -n "$sock" ]; then
+	escaped=$(printf '%s' "$abs_file" | sed 's/ /\\ /g')
+	/usr/bin/nvim --server "$sock" --remote-send "<C-\><C-n>:let g:skip_cursor_restore=1<CR>:edit ${escaped}<CR>:call cursor(${line}, ${col})<CR>zz"
+
+	nvim_pid=$(printf '%s' "$sock" | sed -E 's/.*nvim\.([0-9]+)\.0/\1/')
+	win_id=""
+
+	# First check if Neovim is inside a tmux pane
+	if command -v tmux >/dev/null 2>&1; then
+		# Match any pane whose shell PID is an ancestor of nvim_pid
+		pane_info=""
+		check_pid="$nvim_pid"
+		while [ -n "$check_pid" ] && [ "$check_pid" -gt 1 ] 2>/dev/null; do
+			pane_info=$(tmux list-panes -a -F '#{pane_pid} #{session_name}:#{window_index} #{pane_id}' 2>/dev/null | awk -v p="$check_pid" '$1 == p {print $2, $3; exit}')
+			[ -n "$pane_info" ] && break
+			check_pid=$(ps -o ppid= -p "$check_pid" 2>/dev/null | tr -d ' ')
+		done
+
+		if [ -n "$pane_info" ]; then
+			target_win=$(printf '%s' "$pane_info" | awk '{print $1}')
+			target_pane=$(printf '%s' "$pane_info" | awk '{print $2}')
+			target_sess="${target_win%%:*}"
+
+			# Select the tmux window and pane hosting Neovim
+			tmux select-window -t "$target_win" 2>/dev/null
+			tmux select-pane -t "$target_pane" 2>/dev/null
+
+			# Find the client PID attached to that tmux session and map it to a Niri window
+			if command -v niri >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+				client_pid=$(tmux list-clients -t "$target_sess" -F '#{client_pid}' 2>/dev/null | head -n 1)
+				[ -n "$client_pid" ] && win_id=$(find_niri_win_for_pid "$client_pid")
+			fi
+		fi
+	fi
+
+	# Fallback: direct non-tmux Neovim window lookup in Niri
+	if [ -z "$win_id" ] && command -v niri >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+		win_id=$(find_niri_win_for_pid "$nvim_pid")
+	fi
+
+	[ -n "$win_id" ] && niri msg action focus-window --id "$win_id" >/dev/null 2>&1
+else
+	footclient --app-id=foot-popup /usr/bin/nvim \
+		--cmd "let g:skip_cursor_restore=1" \
+		-c "call cursor(${line}, ${col}) | normal! zz" \
+		"$abs_file" >/dev/null 2>&1 &
+fi

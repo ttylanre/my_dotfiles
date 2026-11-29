@@ -1,7 +1,27 @@
 #!/bin/sh
 # ~/.local/bin/foot-grab
-grep -Eo 'https?://[^[:space:]<>"]+|(/[A-Za-z0-9_.-]+)+|[0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9a-f]{7,40}' \
-  | awk '!seen[$0]++' \
-  | fuzzel --dmenu -p 'Grab: ' \
-  | tr -d '\n' \
-  | wl-copy
+picked=$(
+	grep -Eo 'https?://[^[:space:]<>")]+[^[:space:]<>").,;:]|(~|\.)?(/[A-Za-z0-9_.-]+)+|[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+|[0-9]{1,3}(\.[0-9]{1,3}){3}|[0-9a-f]{7,40}' |
+		awk '!seen[$0]++' |
+		fuzzel --dmenu -p 'Grab: '
+)
+
+[ -z "$picked" ] && exit 0
+
+case "$picked" in
+http://* | https://*)
+	xdg-open "$picked" >/dev/null 2>&1 &
+	;;
+*/*)
+	# Expand leading ~ if present
+	target=$(printf '%s' "$picked" | sed "s|^~|$HOME|")
+	if [ -e "$target" ]; then
+		footclient --app-id=foot-popup nvim "$target" >/dev/null 2>&1 &
+	else
+		printf '%s' "$picked" | wl-copy
+	fi
+	;;
+*)
+	printf '%s' "$picked" | wl-copy
+	;;
+esac

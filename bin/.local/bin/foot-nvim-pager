@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Read stdin (scrollback or command output) and view it in nvim in a new footclient window.
+f=$(mktemp) || exit 1
+trap 'rm -f "$f"' EXIT
+cat - >"$f"
+
+footclient --app-id=foot-popup /usr/bin/nvim \
+	--cmd 'set eventignore=filetype' \
+	-c 'set signcolumn=no showtabline=0 laststatus=0 nomodified nolist' \
+	-c 'nnoremap q ZQ' \
+	-c 'call nvim_open_term(0, {})' \
+	-c 'normal G' \
+	"$f"
