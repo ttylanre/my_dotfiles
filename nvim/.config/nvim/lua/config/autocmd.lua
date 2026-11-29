@@ -112,10 +112,14 @@ vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
 	end,
 })
 
--- Restore cursor position
+-- Restore cursor position (unless an explicit jump was requested)
 vim.api.nvim_create_autocmd("BufReadPost", {
 	group = groups.general,
 	callback = function()
+		if vim.g.skip_cursor_restore then
+			vim.g.skip_cursor_restore = nil
+			return
+		end
 		local line = vim.fn.line("'\"")
 		if line > 1 and line <= vim.fn.line("$") then
 			vim.cmd("normal! g'\"")

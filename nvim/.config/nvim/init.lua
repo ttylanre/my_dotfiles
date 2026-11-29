@@ -63,7 +63,7 @@ require("lazy").setup("plugins", {
 				"netrwPlugin",
 				"netrwSettings",
 				"optwin",
-				"osc52",
+				--"osc52",
 				"rplugin",
 				"rrhelper",
 				"shada",

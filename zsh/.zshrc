@@ -47,7 +47,7 @@ else
     export MANPATH="/usr/local/man:${MANPATH:-}"
 fi
 export TERMINAL="footclient"
-export BROWSER="firefox"
+export BROWSER="qutebrowser"
 export FILEMANAGER="thunar"
 # export TERM="xterm-256color"
 
@@ -267,7 +267,7 @@ if has nvim; then
     alias v.='nvim .'                       # open current directory
     alias nvim2='NVIM_APPNAME=nvim2 nvim'   # alternate config in ~/.config/nvim2
 fi
-alias y='yazi'
+# alias y='yazi'
 
 # --- Open files with the desktop default --------------------
 if has termux-open; then
@@ -421,6 +421,15 @@ mvg() {
 
 # mkdirg DIR — create DIR (with parents) and cd into it
 mkdirg() { mkdir -p -- "$1" && cd -- "$1"; }
+
+# change the current working directory when exiting Yazi
+function y() {
+	local tmp cwd; tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
+	command yazi "$@" --cwd-file="$tmp"
+	IFS= read -r -d '' cwd < "$tmp"
+	[ "$cwd" != "$PWD" ] && [ -d "$cwd" ] && builtin cd -- "$cwd" || builtin true
+	command rm -f -- "$tmp"
+}
 
 # extract ARCHIVE — unpack almost any archive format
 extract() {
@@ -771,6 +780,29 @@ todo() {
     # Refresh the login banner if you have one
     [[ -r ~/scripts/rbanner.sh ]] && source ~/scripts/rbanner.sh
 }
+
+# --- Universal Clipboard (Wayland local + OSC 52 over SSH/tmux) ---
+clip() {
+    local data
+    if [[ $# -gt 0 ]]; then
+        data="$*"
+    else
+        data=$(cat)
+    fi
+
+    if [[ -n "$WAYLAND_DISPLAY" && -z "$SSH_CONNECTION" ]] && command -v wl-copy >/dev/null; then
+        printf '%s' "$data" | wl-copy
+    else
+        local b64
+        b64=$(printf '%s' "$data" | base64 | tr -d '\r\n')
+        if [[ -n "$TMUX" ]]; then
+            printf '\ePtmux;\e\e]52;c;%s\a\e\\' "$b64"
+        else
+            printf '\e]52;c;%s\a' "$b64"
+        fi
+    fi
+}
+
 
 
 # ------------------------------------------------------------

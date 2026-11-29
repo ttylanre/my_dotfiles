@@ -12,7 +12,6 @@ local options = {
 	backup = false,
 	undofile = true,
 	cursorline = true,
-	ttyfast = true,
 	smoothscroll = true,
 	title = true,
 
@@ -23,7 +22,7 @@ local options = {
 
 	smarttab = true,
 	cindent = true,
-	autoindent = false,
+	autoindent = true,
 	tabstop = 4,
 
 	foldmethod = "manual", -- Default to manual at startup; Treesitter sets foldexpr per-buffer
@@ -43,6 +42,28 @@ local options = {
 
 for k, v in pairs(options) do
 	vim.opt[k] = v
+end
+
+-- Use OSC 52 automatically over SSH (copy -> foot clipboard, paste -> internal register)
+if vim.env.SSH_CONNECTION then
+	local osc52 = require("vim.ui.clipboard.osc52")
+	local function paste()
+		return {
+			vim.fn.split(vim.fn.getreg(""), "\n"),
+			vim.fn.getregtype(""),
+		}
+	end
+	vim.g.clipboard = {
+		name = "OSC 52",
+		copy = {
+			["+"] = osc52.copy("+"),
+			["*"] = osc52.copy("*"),
+		},
+		paste = {
+			["+"] = paste,
+			["*"] = paste,
+		},
+	}
 end
 
 vim.opt.sessionoptions:append("localoptions")
