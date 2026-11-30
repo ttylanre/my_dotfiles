@@ -10,7 +10,7 @@ CFG = f'{HOME}/.config/qutebrowser'
 # ───────────────────────── Toggles ─────────────────────────
 TRANSPARENT = True        # glass chrome (needs full restart to change)
 TRANSPARENT_PAGES = False  # force see-through web pages (breaks some sites)
-TERMINAL = 'kitty'        # used for Ctrl+e -> nvim
+TERMINAL = 'footclient'        # used for Ctrl+e -> nvim
 
 # ───────────────────────── Theme ─────────────────────────
 try:
@@ -42,7 +42,10 @@ c.scrolling.smooth = True
 c.scrolling.bar = 'never'
 c.content.blocking.method = 'both'   # needs: sudo pacman -S python-adblock
 c.content.autoplay = False
-c.content.notifications.enabled = True
+c.content.notifications.enabled = 'ask'            # instead of True
+c.content.cookies.accept = 'no-3rdparty'
+c.content.pdfjs = True                              # view PDFs in-browser
+c.tabs.mousewheel_switching = False                 # stops accidental tab switching in the sidebar
 c.downloads.position = 'bottom'
 c.downloads.remove_finished = 5000
 c.completion.shrink = True
@@ -138,6 +141,50 @@ if TRANSPARENT:
     if TRANSPARENT_PAGES:
         c.colors.webpage.bg = 'transparent'
         c.content.user_stylesheets = [f'{CFG}/transparent.css']
+            # ── Opacity cycling ──
+    # Each tuple is (r, g, b, base_alpha). Levels: glass -> solid -> extra clear
+    LEVELS = [1.0, 'solid', 0.5]
+
+    def lvl(color, scale):
+        r, g, b, a = color
+        a = 255 if scale == 'solid' else min(255, round(a * scale))
+        return f'rgba({r}, {g}, {b}, {a})'
+
+    OPACITY_TARGETS = {
+            'colors.tabs.selected.odd.bg':            (49, 50, 68, 170),
+            'colors.tabs.selected.even.bg':           (49, 50, 68, 170),
+            'colors.tabs.pinned.selected.odd.bg':     (49, 50, 68, 170),
+            'colors.tabs.pinned.selected.even.bg':    (49, 50, 68, 170),
+            'colors.completion.item.selected.bg':     (49, 50, 68, 170),
+            'colors.statusbar.normal.bg':             (24, 24, 37, 110),
+            'colors.statusbar.command.bg':            (24, 24, 37, 110),
+            'colors.completion.category.bg':          (24, 24, 37, 110),
+            'colors.statusbar.insert.bg':             (166, 227, 161, 120),
+            'colors.statusbar.passthrough.bg':        (137, 180, 250, 120),
+            'colors.completion.even.bg':              (30, 30, 46, 140),
+            'colors.completion.odd.bg':               (30, 30, 46, 140),
+            'colors.messages.info.bg':                (30, 30, 46, 140),
+            'colors.prompts.bg':                      (30, 30, 46, 140),
+            'colors.tabs.bar.bg':                     (24, 24, 37, 110),
+            'colors.tabs.odd.bg':                     (24, 24, 37, 110),   
+            #'colors.tabs.bar.bg':                     (24, 24, 37, 110),
+            #'colors.tabs.odd.bg':                     (24, 24, 37, 110),   
+            }
+
+    # Every setting cycles through its own list in lockstep, so they stay in sync
+    cycle_cmd = ' ;; '.join(
+            f'config-cycle -t {name} ' + ' '.join(f'"{lvl(col, s)}"' for s in LEVELS)
+            for name, col in OPACITY_TARGETS.items()
+            )
+    reset_cmd = ' ;; '.join(
+            f'set -t {name} "{lvl(col, LEVELS[0])}"'
+            for name, col in OPACITY_TARGETS.items()
+            )
+
+    config.bind('<Space>a', cycle_cmd)                                  # cycle opacity
+    config.bind('<Space>A', reset_cmd + ' ;; message-info "glass reset"')  # back to default
+
+        
 
 # ───────────────────────── Editor: nvim ─────────────────────────
 c.editor.command = [TERMINAL, 'nvim', '{file}', '-c', 'normal {line}G{column0}l']
@@ -173,3 +220,18 @@ config.bind('<Space>t', 'config-cycle colors.webpage.darkmode.enabled')
 config.bind('<Space>o', 'cmd-set-text -s :open -t')
 # Press 'ca' to grant clipboard access for 15 seconds on the current page
 config.bind('ca', 'set -t content.javascript.clipboard access ;; cmd-later 15s set -p content.javascript.clipboard none')
+
+# Dev
+config.bind('<Space>i', 'devtools')                 # inspector (default is also `wi`)
+config.bind('<Space>I', 'devtools window')          # inspector in its own window
+config.bind('<Space>s', 'view-source')              # default is `gf`
+config.bind('<Space>j', 'config-cycle -p -t -u *://{url:host}/* content.javascript.enabled ;; reload')
+config.bind('<Space>P', 'open -p')                  # private window, handy for testing logged-out
+
+# Markdown
+config.bind(',m', 'spawn --userscript md-view')                   # render current page
+config.bind(',M', 'hint links userscript md-view')                # render a hinted link
+config.bind(',e', 'spawn footclient nvim {url:pathquery}')             # optional: edit local file in nvim
+# Markdown viewer: allow remote images, only for rendered pages
+config.set('content.local_content_can_access_remote_urls', True,
+           f'file://{HOME}/.cache/qutebrowser-md/*')
