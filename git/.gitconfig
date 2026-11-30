@@ -17,9 +17,40 @@
     wsErrorHighlight = all
 
 [delta]
-    navigate = true
+    # Core layout matching kitten diff
     side-by-side = true
     line-numbers = true
+    navigate = true
+    dark = true
+
+    # File and hunk headers (clean full-width bar style)
+	file-style = bold white "#2a2e38"
+    file-decoration-style = none
+    hunk-header-style = file line-number syntax
+	hunk-header-decoration-style = "#3b4252" box
+
+	# Shrink wide tab indentation to match kitten diff
+	tabs = 4
+
+    # Muted background tints with preserved syntax highlighting
+
+	# minus-style = syntax "#3b1d22"
+    # minus-emph-style = syntax "#632831"
+    # plus-style = syntax "#1b3324"
+    # plus-emph-style = syntax "#285438"
+
+    # Subtle line numbers and center divider
+    line-numbers-left-format = "{nm:>1} "
+	# line-numbers-right-format = "│ {np:>4} "
+    line-numbers-right-format = "│{np:>1} "
+	# line-numbers-left-style = "#5c6370"
+    # line-numbers-right-style = "#5c6370"
+    # line-numbers-minus-style = "#e06c75"
+    # line-numbers-plus-style = "#98c379"
+    # line-numbers-zero-style = "#4b5263"
+
+    # Hide default +/- markers for a cleaner editor-like look
+    keep-plus-minus-markers = false
 
 [interactive]
     diffFilter = delta --color-only
