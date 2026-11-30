@@ -442,7 +442,7 @@ window-rule {
 
     // full width, 40% height, glued to the top edge
     default-column-width { proportion 1.0; }
-    default-window-height { proportion 0.5; }
+    default-window-height { proportion 0.6; }
     default-floating-position x=0 y=0 relative-to="top"
 
     // flush with the screen edge like a real dropdown
@@ -450,8 +450,9 @@ window-rule {
     clip-to-geometry true
     focus-ring { off; }
     border { off; }
+    opacity 0.95
 	background-effect {
-        xray false
+        xray true
         blur true
     }
 
@@ -708,8 +709,8 @@ binds {
     Mod+2 { spawn "focus-or-launch" "org.qutebrowser.qutebrowser" "default-browser"; }
     Mod+3 { spawn "focus-or-launch" "thunar" "default-fm"; }
     Mod+4 { spawn "focus-or-launch" "com.microsoft.VSCode" "code"; }
-    Mod+5 { spawn "focus-or-launch" "firefox" "firefox"; }
-	Mod+6 { spawn "focus-or-launch" "kitty" "kitty"; }
+	Mod+5 { spawn "focus-or-launch" "kitty" "kitty"; }
+    Mod+6 { spawn "focus-or-launch" "firefox" "firefox"; }
     //Mod+6 { spawn "focus-or-launch" "org.pwmt.zathura" "zathura"; }
 
     // WINDOWS STYLE NEW PINNED APPS INSTANCE ─────────────────
