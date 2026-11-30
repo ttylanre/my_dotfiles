@@ -468,6 +468,8 @@ function y() {
 	command rm -f -- "$tmp"
 }
 
+mdq() { qutebrowser ":spawn --userscript md-view file://$(realpath "$1")" ; }
+
 # extract ARCHIVE — unpack almost any archive format
 extract() {
     [[ -f $1 ]] || { print -u2 "Usage: extract <archive>"; return 1; }
