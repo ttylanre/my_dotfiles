@@ -4,6 +4,7 @@
 *.ssh
 */__pycache__/
 qutebrowser/*/__pycache__/
+qutebrowser/.config/qutebrowser/autoconfig.yml
 node_modules
 .DS_Store
 *.swp

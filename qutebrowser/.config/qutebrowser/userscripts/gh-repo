@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+if [[ $QUTE_URL =~ ^https?://(www\.)?github\.com/([^/]+)/([^/?#]+) ]]; then
+  echo "open -t https://github.com/${BASH_REMATCH[2]}/${BASH_REMATCH[3]}" >> "$QUTE_FIFO"
+else
+  echo 'message-error "not a github.com page"' >> "$QUTE_FIFO"
+fi

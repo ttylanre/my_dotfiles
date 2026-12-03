@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+file="$HOME/Documents/notes/links.md"
+mkdir -p "$(dirname "$file")"
+title=${QUTE_TITLE//[\[\]\"]/}
+printf -- '- [%s](%s) (%s)\n' "$title" "$QUTE_URL" "$(date +%F)" >>"$file"
+echo "message-info \"saved: $title\"" >>"$QUTE_FIFO"

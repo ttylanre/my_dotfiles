@@ -187,7 +187,11 @@ if TRANSPARENT:
         
 
 # ───────────────────────── Editor: nvim ─────────────────────────
-c.editor.command = [TERMINAL, 'nvim', '{file}', '-c', 'normal {line}G{column0}l']
+c.editor.command = [
+    'sh', '-c',
+    f'{TERMINAL} nvim "$0" -c "normal $1G$2l"',
+    '{file}', '{line}', '{column0}',
+]
 
 # ───────────────────────── Keybinds ─────────────────────────
 # Hide / show chrome
@@ -231,7 +235,11 @@ config.bind('<Space>P', 'open -p')                  # private window, handy for 
 # Markdown
 config.bind(',m', 'spawn --userscript md-view')                   # render current page
 config.bind(',M', 'hint links userscript md-view')                # render a hinted link
-config.bind(',e', 'spawn footclient nvim {url:pathquery}')             # optional: edit local file in nvim
+config.bind(',e', 'spawn {TERMINAL} nvim {url:pathquery}')             # optional: edit local file in nvim
 # Markdown viewer: allow remote images, only for rendered pages
 config.set('content.local_content_can_access_remote_urls', True,
            f'file://{HOME}/.cache/qutebrowser-md/*')
+
+config.bind(',g', 'spawn --userscript gh-repo')
+config.bind(',n', 'spawn --userscript note-url')
+config.bind(',N', f'spawn {TERMINAL} nvim {HOME}/Documents/notes/links.md')
