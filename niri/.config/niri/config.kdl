@@ -459,6 +459,21 @@ window-rule {
 }
 
 window-rule {
+    match app-id="cava" title="cava"
+
+    open-floating true
+    default-floating-position x=24 y=24 relative-to="bottom-right"
+    default-column-width { fixed 900; }
+    default-window-height { fixed 300; }
+
+    focus-ring { off; }
+    border { off; }
+    geometry-corner-radius 14
+    clip-to-geometry true
+    opacity 0.9
+}
+
+window-rule {
     match app-id="^foot-popup$"
     open-floating true
     default-column-width { proportion 0.75; }
@@ -567,9 +582,11 @@ window-rule {
 window-rule {
     match app-id=r#"^kitty$"#
     match app-id=r#"^foot"#
+    match app-id=r#"^footclient"#
     match app-id=r#"konsole$"#
     open-on-workspace "\u{f120}"
     open-maximized true
+    open-focused true
     opacity 0.8
     background-effect {
         xray true
@@ -589,7 +606,7 @@ window-rule {
     match app-id=r#"browser$"#
     open-on-workspace "\u{f0ac}"
     open-focused true
-    default-column-width { proportion 0.9; }
+    open-maximized true
     opacity 0.92
     background-effect {
         blur true
@@ -624,7 +641,10 @@ window-rule {
     match app-id=r#"^STM32CubeIDE$"# title=r#"STM32CubeIDE $"#
     match app-id=r#"^labwc$"#
     match app-id=r#"^gvim$"#
-    match app-id=r#"^kitty$"# title=r#"^\[nvim\]$"#
+    match app-id=r#"^footclient$"# title=r#"^\[Nvim\]$"#
+    match app-id=r#"^footclient$"# title=r#" - Nvim$"#
+	// To target only that specific file, tighten the title
+	// match app-id=r#"^footclient$"# title=r#"^config\.kdl .* - Nvim$"#
     open-on-workspace "\u{f121}"   // enable to pin editors to the code workspace
     open-focused true
     open-maximized true
@@ -633,6 +653,7 @@ window-rule {
 window-rule {
     match app-id=r#"^codium$"#
     match app-id=r#"^dev\.zed\.Zed$"#
+    match app-id=r#"^com\.microsoft\.VSCode$"#
     opacity 0.9
     background-effect {
         blur true

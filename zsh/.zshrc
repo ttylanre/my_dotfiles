@@ -401,10 +401,13 @@ alias news='w3m news.ycombinator.com'
 alias w3m-tor='pxc w3m'                     # w3m through Tor
 
 # --- rsync --------------------------------------------------
-alias rsync-copy='rsync -avP'               # archive mode + progress
-alias rsync-mirror='rsync -avP --delete'    # exact mirror (deletes extras at destination!)
-alias rsync-net='rsync -avzP'               # compressed, for network transfers
-alias rsync-check='rsync -avP --dry-run'    # preview only, transfers nothing
+alias rsync-copy='rsync -avhP'               # archive mode + progress
+alias rsync-mirror='rsync -avhP --delete'    # exact mirror (deletes extras at destination!)
+alias rsync-net='rsync -avhzP'               # compressed, for network transfers
+alias rsync-check='rsync -avhP --dry-run'    # preview only, transfers nothing
+alias rsync-safe='rsync -avhP --delete --backup --backup-dir=../rsync-trash-$(date +%F)'
+# rsync-mirror -e 'ssh -p 8022'
+# ssh -p 8022
 
 # --- Network & privacy --------------------------------------
 UA_IPHONE="Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
@@ -818,7 +821,7 @@ todo() {
         clear) : > "$file" && echo "Cleared." ;;
         rm)    if [[ $2 == <-> ]]; then sed -i "${2}d" "$file" && echo "Removed #$2."
                else echo "Usage: todo rm <number>"; return 1; fi ;;
-        *)     echo "$*" >> "$file" ;;
+        *)     echo "$*" >> "$file" && cat -n $file ;;
     esac
     # Refresh the login banner if you have one
     [[ -r ~/scripts/rbanner.sh ]] && source ~/scripts/rbanner.sh
