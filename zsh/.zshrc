@@ -77,6 +77,8 @@ fi
 # Drop PATH entries that don't exist on this machine
 path=( ${^path}(N-/) )
 
+export PKGFILE_PROMPT_INSTALL_MISSING=1
+
 # --- Node (fnm) ---------------------------------------------
 # --use-on-cd switches Node versions automatically from .nvmrc / .node-version
 FNM_PATH="${XDG_DATA_HOME:-$HOME/.local/share}/fnm"
@@ -600,6 +602,44 @@ update() {
     else
         sudo pacman -Syu
     fi
+}
+
+command_not_found_handler() {
+  local cmd="$1"
+  local aur_helper="yay"
+  local -a pkgs
+
+  # 1. Official repositories via pkgfile -> sudo pacman
+  pkgs=(${(f)"$(pkgfile -b -q -- "$cmd" 2>/dev/null)"})
+
+  if (( ${#pkgs[@]} == 1 )); then
+    local pkg="${pkgs[1]}"
+    local response
+    read -r "response?Install official package $pkg via sudo pacman? [Y/n] "
+    [[ -z "$response" || "$response" = [Yy] ]] || return 127
+    sudo pacman -S -- "$pkg"
+    return $?
+  elif (( ${#pkgs[@]} > 1 )); then
+    printf '%s may be found in the following official packages:\n' "$cmd"
+    printf '  %s\n' "${pkgs[@]}"
+    return 127
+  fi
+
+  # 2. No official match -> AUR search & install via yay or paru
+  if command -v "$aur_helper" >/dev/null 2>&1; then
+    local response
+    read -r "response?No official package found. Search AUR for '$cmd' with $aur_helper? [Y/n] "
+    if [[ -z "$response" || "$response" = [Yy] ]]; then
+      "$aur_helper" -Ss -- "$cmd"
+      local aur_pkg
+      read -r "aur_pkg?Enter exact AUR package name to install (or press Enter to cancel): "
+      [[ -n "$aur_pkg" ]] && "$aur_helper" -S -- "$aur_pkg"
+      return $?
+    fi
+  fi
+
+  printf 'zsh: command not found: %s\n' "$cmd" >&2
+  return 127
 }
 
 # recomp — rebuild and install dwm from a fresh config.h (runs in a subshell: your cwd is untouched)
