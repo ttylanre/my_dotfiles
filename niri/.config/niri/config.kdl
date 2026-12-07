@@ -25,6 +25,19 @@ input {
     }
 
     mouse {
+		// enable middle-click auto-scroll on wayland
+		scroll-method "on-button-down"
+		scroll-button 274
+
+        // Toggle lock instead of holding the button down
+        scroll-button-lock
+
+        // Adjust scroll speed (1.0 is default; < 1.0 slows it down, > 1.0 speeds it up)
+        // scroll-factor 0.99
+        scroll-factor 2.0
+
+        // Disable pointer acceleration for predictable, 1:1 mouse movement
+        accel-profile "flat"
         accel-speed 0.0
     }
 
@@ -57,6 +70,7 @@ cursor {
 output "HDMI-A-1" {
     mode "1920x1080@60.000"
     position x=0 y=0
+    // scale 1.3
     scale 1.3
 }
 
@@ -773,6 +787,7 @@ binds {
     Mod+Ctrl+S { spawn "footclient" "--class" "tui-overlay" "-e" "btop"; }
     Mod+Ctrl+D { spawn "footclient" "--class" "tui-overlay" "-e" "lazydocker"; }
     Mod+Ctrl+N { spawn "swaync-client" "-t" "-sw"; }
+    Mod+Ctrl+M { spawn "~/.local/bin/mouse-preset-menu"; }
 
     // ────────────────────────────────────────────────────────────────────────
     // ── WINDOW MANAGEMENT & CLOSING ─────────────────────────────────────────
@@ -919,11 +934,12 @@ binds {
     Mod+Shift+WheelScrollUp   { focus-column-left; }
     Mod+WheelScrollRight      { focus-column-right; }
     Mod+WheelScrollLeft       { focus-column-left; }
+	// MouseMiddle               { screenshot; }
 	Mod+MouseMiddle           { spawn "quick-term"; }
 
     // Plain thumb buttons: glide across columns one-handed
-    MouseBack                 { focus-column-right; }
-    MouseForward              { focus-column-left; }
+    // MouseBack                 { focus-column-right; }
+    // MouseForward              { focus-column-left; }
 
     // Mod + thumb: physically carry your active column left or right
     Mod+MouseBack             { move-column-right; }

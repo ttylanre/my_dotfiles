@@ -6,7 +6,8 @@ id=$(jq -r --arg a "$APP" '[.[] | select(.app_id==$a)][0].id // empty' <<<"$wins
 
 # Not running yet: start it
 if [ -z "$id" ]; then
-	exec footclient --app-id="$APP" --override=pad=0x0 --override=colors-dark.alpha=0.95 -e tmux new-session -A -s scratchpad
+	# exec footclient --app-id="$APP" --override=pad=0x0 --override=colors-dark.alpha=0.95 -e tmux new-session -A -s scratchpad
+	exec footclient --app-id="$APP" --override=colors-dark.alpha=0.89 -e tmux new-session -A -s scratchpad
 fi
 
 focused=$(jq -r --argjson i "$id" '.[] | select(.id==$i) | .is_focused' <<<"$wins")

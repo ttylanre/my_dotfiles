@@ -1,4 +1,3 @@
--- keymaps.lua
 -- All keybindings, organized by category.
 
 local function map(m, k, v, opts)
@@ -22,9 +21,9 @@ map("i", "jj", "<Esc>", { desc = "Better excape" })
 -- ─────────────────────────────────────────────
 -- Ergonomic Folding Mappings
 -- ─────────────────────────────────────────────
-map("n", "<Tab>", "za", { desc = "Toggle fold under cursor" })
-map("n", "<leader>zO", "zR", { desc = "Open all folds in buffer" })
-map("n", "<leader>zC", "zM", { desc = "Close all folds in buffer" })
+-- map("n", "<Tab>", "za", { desc = "Toggle fold under cursor" })
+-- map("n", "<leader>zO", "zR", { desc = "Open all folds in buffer" })
+-- map("n", "<leader>zC", "zM", { desc = "Close all folds in buffer" })
 
 -- ─────────────────────────────────────────────
 -- Buffers
