@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEVICE="2.4G Wireless"
+PRESET_DIR="$HOME/.config/input-remapper-2/presets/$DEVICE"
+
+PRESETS=()
+if [ -d "$PRESET_DIR" ]; then
+    while IFS= read -r -d '' file; do
+        PRESETS+=("$(basename "$file" .json)")
+    done < <(find "$PRESET_DIR" -maxdepth 1 -name '*.json' -print0 | sort -z)
+fi
+
+MENU=$(printf "󰜺  Disable All\n"; printf "󰍽  %s\n" "${PRESETS[@]}")
+CHOICE=$(printf "%s\n" "$MENU" | fuzzel --dmenu --prompt="Mouse Preset > " --width=30)
+
+[ -z "$CHOICE" ] && exit 0
+
+if [[ "$CHOICE" == *"Disable All"* ]]; then
+    sudo /usr/bin/input-remapper-control --command stop-all
+    notify-send "Input Remapper" "All presets disabled" -t 1500 2>/dev/null || true
+else
+    # Strip everything up to and including the two spaces after the icon
+    PRESET_NAME="${CHOICE#*  }"
+    sudo /usr/bin/input-remapper-control --command start --device "$DEVICE" --preset "$PRESET_NAME"
+    notify-send "Input Remapper" "Active: $PRESET_NAME" -t 1500 2>/dev/null || true
+fi
