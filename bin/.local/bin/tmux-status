@@ -1,50 +1,250 @@
 #!/usr/bin/env bash
 # tmux status helpers.  Usage: status.sh git <pane_path> | status.sh sys
 # Install to ~/.config/tmux/status.sh and chmod +x.
+#
+# STUDY NOTES
+#   Lines marked "OLD" are the previous version, kept commented out.
+#   Lines marked "NEW" are the replacements.
+#   Changes in this revision:
+#     1. git: --no-optional-locks (status polling no longer fights git add/commit)
+#     2. git: detached HEAD short hash comes from the porcelain v2 header (no extra fork)
+#     3. cpu_pct: cached sample in a file instead of sleep 0.5 + 3 awk forks
+#     4. palette: read from tmux @thm_* options in ONE tmux call, with Mocha fallbacks
+#     5. pill: takes an optional 4th arg (tail segment), so git_info no longer
+#        hand-builds a second copy of the pill markup
+#     6. git: stash count via --show-stash (git 2.35+), parsed in the same awk
+#     7. git: in-progress state (REBASE 2/5, MERGE, PICK, REVERT, BISECT, AM)
+#     8. git: GIT_UNTRACKED knob for huge repos (drops the ?N count when "no")
 export LC_ALL=C.UTF-8
 
-# Catppuccin Mocha (matches @thm_* in tmux.conf)
-BG="#11111b"
-BG_ALT="#1e1e2e"
-SURFACE="#252639"
-MAUVE="#cba6f7"
-BLUE="#89b4fa"
+# --- Settings ---------------------------------------------------------
+# NEW (8): "normal" shows ?N. Set to "no" if untracked scanning gets slow
+# in a huge repo (the ?N count disappears). Valid: no | normal | all
+GIT_UNTRACKED="normal"
+# NEW (6): icon shown before the stash count. Change to taste.
+STASH_ICON="⚑"
 
-# pill <pill-bg> <text-fg> <text>
+# --- Palette ----------------------------------------------------------
+# OLD: hard-coded copies of the palette. These could drift from tmux.conf.
+# GREEN="#a6e3a1"
+# RED="#f38ba8"
+# YELLOW="#f9e2af"
+# BG="#11111b"
+# BG_ALT="#1e1e2e"
+# SURFACE="#252639"
+# MAUVE="#cba6f7"
+# BLUE="#89b4fa"
+
+# NEW: ask tmux for the colors with a single display-message call.
+#   #{@name} expands a user option, so this is one fork for all eight values.
+#   Mapping to your tmux.conf names:
+#     BG=@thm_bg  BG_ALT=@thm_bg_alt  SURFACE=@thm_surface
+#     MAUVE=@thm_accent2  BLUE=@thm_indigo
+#     GREEN/RED/YELLOW=@thm_green/@thm_red/@thm_yellow (rename if yours differ)
+#   Anything empty or unreachable falls back to stock Catppuccin Mocha, so the
+#   script still works when run outside tmux.
+load_palette() {
+	local bg bg_alt surface mauve blue green red yellow
+	IFS='|' read -r bg bg_alt surface mauve blue green red yellow < <(
+		tmux display-message -p \
+			'#{@thm_bg}|#{@thm_bg_alt}|#{@thm_surface}|#{@thm_accent2}|#{@thm_indigo}|#{@thm_green}|#{@thm_red}|#{@thm_yellow}' \
+			2>/dev/null
+	)
+	BG="${bg:-#11111b}"
+	BG_ALT="${bg_alt:-#1e1e2e}"
+	SURFACE="${surface:-#252639}"
+	MAUVE="${mauve:-#cba6f7}"
+	BLUE="${blue:-#89b4fa}"
+	GREEN="${green:-#a6e3a1}"
+	RED="${red:-#f38ba8}"
+	YELLOW="${yellow:-#f9e2af}"
+}
+load_palette
+
+# --- Pill -------------------------------------------------------------
+# OLD: pill <pill-bg> <text-fg> <text>   (single pill only)
+# pill() {
+# 	printf '#[fg=%s,bg=%s]\ue0b6#[fg=%s,bg=%s,bold] %s #[fg=%s,bg=%s,nobold]\ue0b4#[default] ' \
+# 		"$1" "$BG_ALT" "$2" "$1" "$3" "$1" "$BG_ALT"
+# }
+
+# NEW: pill <pill-bg> <text-fg> <text> [tail]
+#   With no tail: a normal pill.
+#   With a tail: the label pill flows into a SURFACE-colored segment holding
+#   the tail text (which may carry its own #[fg=...] codes), closed by one cap.
 pill() {
-	printf '#[fg=%s,bg=%s]\ue0b6#[fg=%s,bg=%s,bold] %s #[fg=%s,bg=%s,nobold]\ue0b4#[default] ' \
-		"$1" "$BG_ALT" "$2" "$1" "$3" "$1" "$BG_ALT"
+	local bg=$1 fg=$2 text=$3 tail=$4
+	printf '#[fg=%s,bg=%s]\ue0b6#[fg=%s,bg=%s,bold] %s ' \
+		"$bg" "$BG_ALT" "$fg" "$bg" "$text"
+	if [ -n "$tail" ]; then
+		printf '#[fg=%s,bg=%s,nobold]\ue0b4#[bg=%s] %s#[fg=%s,bg=%s]\ue0b4#[default] ' \
+			"$bg" "$SURFACE" "$SURFACE" "$tail" "$SURFACE" "$BG_ALT"
+	else
+		printf '#[fg=%s,bg=%s,nobold]\ue0b4#[default] ' "$bg" "$BG_ALT"
+	fi
+}
+
+# --- Git --------------------------------------------------------------
+# NEW (7): prints a short label for an in-progress operation, or nothing.
+#   $1 = absolute git dir. These marker files/dirs are what git itself and
+#   most prompts (e.g. git-prompt.sh) check. Plain `read` and tests, no forks.
+git_state() {
+	local gd=$1 a b
+	if [ -d "$gd/rebase-merge" ]; then
+		[ -r "$gd/rebase-merge/msgnum" ] && read -r a <"$gd/rebase-merge/msgnum"
+		[ -r "$gd/rebase-merge/end" ] && read -r b <"$gd/rebase-merge/end"
+		printf 'REBASE %s/%s' "$a" "$b"
+	elif [ -d "$gd/rebase-apply" ]; then
+		[ -r "$gd/rebase-apply/next" ] && read -r a <"$gd/rebase-apply/next"
+		[ -r "$gd/rebase-apply/last" ] && read -r b <"$gd/rebase-apply/last"
+		if [ -f "$gd/rebase-apply/applying" ]; then
+			printf 'AM %s/%s' "$a" "$b"
+		else
+			printf 'REBASE %s/%s' "$a" "$b"
+		fi
+	elif [ -f "$gd/MERGE_HEAD" ]; then
+		printf 'MERGE'
+	elif [ -f "$gd/CHERRY_PICK_HEAD" ]; then
+		printf 'PICK'
+	elif [ -f "$gd/REVERT_HEAD" ]; then
+		printf 'REVERT'
+	elif [ -f "$gd/BISECT_LOG" ]; then
+		printf 'BISECT'
+	fi
 }
 
 git_info() {
 	cd "$1" 2>/dev/null || exit 0
-	local b mark=""
-	b=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null) || exit 0
-	[ -n "$b" ] || exit 0
-	# dirty marker; timeout keeps huge repos from stalling the status bar
-	[ -n "$(timeout 1 git status --porcelain 2>/dev/null | head -n1)" ] && mark=" ●"
-	pill "$MAUVE" "$BG" "$(printf '\ue0a0') ${b//#/##}$mark"
+	local out branch ahead behind staged modified untracked stash stats="" state gd
+
+	# OLD: plain git status. It can take index.lock while refreshing the index,
+	#      which collides with your own git add/commit when tmux polls.
+	# one git call; timeout keeps huge repos from stalling the status bar
+	# out=$(timeout 1 git status --porcelain=v2 --branch 2>/dev/null) || exit 0
+
+	# NEW (1): --no-optional-locks goes before the subcommand (it is a git option).
+	# NEW (6): --show-stash adds a "# stash <N>" header line (needs git 2.35+).
+	# NEW (8): --untracked-files is driven by GIT_UNTRACKED above.
+	out=$(timeout 1 git --no-optional-locks status --porcelain=v2 --branch --show-stash \
+		--untracked-files="$GIT_UNTRACKED" 2>/dev/null) || exit 0
+	[ -n "$out" ] || exit 0
+
+	# OLD: awk only read branch.head, so a detached HEAD needed a second git call below.
+	# read -r branch ahead behind staged modified untracked < <(awk '
+	# 	/^# branch.head/ {b=$3}
+	# 	/^# branch.ab/   {a=substr($3,2); d=substr($4,2)}
+	# 	/^[12] /         {if (substr($2,1,1)!=".") s++; if (substr($2,2,1)!=".") m++}
+	# 	/^u /            {m++}
+	# 	/^\? /           {u++}
+	# 	END {printf "%s %d %d %d %d %d", b, a, d, s, m, u}
+	# ' <<<"$out")
+	#
+	# [ "$branch" = "(detached)" ] && branch=$(git rev-parse --short HEAD 2>/dev/null)
+	# [ -n "$branch" ] || exit 0
+
+	# NEW (2): also capture "# branch.oid <hash>" and use its first 7 chars when
+	#          branch.head is "(detached)". Same result, zero extra forks.
+	# NEW (6): also capture "# stash <N>".
+	read -r branch ahead behind staged modified untracked stash < <(awk '
+		/^# branch.oid/  {o=substr($3,1,7)}
+		/^# branch.head/ {b=$3}
+		/^# branch.ab/   {a=substr($3,2); d=substr($4,2)}
+		/^# stash/       {t=$3}
+		/^[12] /         {if (substr($2,1,1)!=".") s++; if (substr($2,2,1)!=".") m++}
+		/^u /            {m++}
+		/^\? /           {u++}
+		END {if (b=="(detached)") b=o; printf "%s %d %d %d %d %d %d", b, a, d, s, m, u, t}
+	' <<<"$out")
+
+	[ -n "$branch" ] || exit 0
+
+	# NEW (7): one rev-parse fork to find the git dir, then file tests.
+	#          (--absolute-git-dir is also correct inside linked worktrees.)
+	gd=$(git rev-parse --absolute-git-dir 2>/dev/null)
+	[ -n "$gd" ] && state=$(git_state "$gd")
+	[ -n "$state" ] && stats+="#[fg=$RED,bold]$state#[nobold] "
+
+	[ "$ahead" -gt 0 ] && stats+="#[fg=$GREEN]⇡$ahead "
+	[ "$behind" -gt 0 ] && stats+="#[fg=$RED]⇣$behind "
+	[ "$staged" -gt 0 ] && stats+="#[fg=$GREEN]+$staged "
+	[ "$modified" -gt 0 ] && stats+="#[fg=$YELLOW]~$modified "
+	[ "$untracked" -gt 0 ] && stats+="#[fg=$BLUE]?$untracked "
+	[ "$stash" -gt 0 ] && stats+="#[fg=$MAUVE]$STASH_ICON$stash "
+
+	local label
+	label="$(printf '\ue0a0') ${branch//#/##}"
+
+	# OLD: hand-built second copy of the pill markup for the "with stats" case.
+	# if [ -z "$stats" ]; then
+	# 	pill "$MAUVE" "$BG" "$label"
+	# else
+	# 	printf '#[fg=%s,bg=%s]\ue0b6#[fg=%s,bg=%s,bold] %s #[fg=%s,bg=%s,nobold]\ue0b4#[bg=%s] %s#[fg=%s,bg=%s]\ue0b4#[default] ' \
+	# 		"$MAUVE" "$BG_ALT" \
+	# 		"$BG" "$MAUVE" "$label" \
+	# 		"$MAUVE" "$SURFACE" \
+	# 		"$SURFACE" "$stats" \
+	# 		"$SURFACE" "$BG_ALT"
+	# fi
+
+	# NEW (5): pill handles both cases; an empty $stats just means no tail.
+	pill "$MAUVE" "$BG" "$label" "$stats"
 }
 
-# CPU usage %: sample /proc/stat twice, half a second apart
+# --- CPU --------------------------------------------------------------
+# OLD: CPU usage %: sample /proc/stat twice, half a second apart.
+#      Costs a sleep plus 3 awk forks per refresh, and only measures a 0.5s window.
+# cpu_pct() {
+# 	local c1 c2
+# 	c1=$(awk 'NR==1{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat)
+# 	sleep 0.5
+# 	c2=$(awk 'NR==1{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat)
+# 	awk -v a="$c1" -v b="$c2" 'BEGIN{
+#     split(a, x, " "); split(b, y, " ");
+#     dt = y[1] - x[1]; di = y[2] - x[2];
+#     printf "%d%%", (dt > 0) ? 100 * (dt - di) / dt : 0
+#   }'
+# }
+
+# NEW (3): CPU usage % averaged since the previous refresh.
+#      Reads /proc/stat once with the shell's own `read` (no forks), diffs it
+#      against the totals saved last time, then saves the new totals.
+#      Fields: user nice system idle iowait irq softirq steal
+#      total = all eight, idle = idle + iowait (same math as the old version).
+#      First run after boot (no cache yet) prints 0%.
 cpu_pct() {
-	local c1 c2
-	c1=$(awk 'NR==1{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat)
-	sleep 0.5
-	c2=$(awk 'NR==1{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat)
-	awk -v a="$c1" -v b="$c2" 'BEGIN{
-    split(a, x, " "); split(b, y, " ");
-    dt = y[1] - x[1]; di = y[2] - x[2];
-    printf "%d%%", (dt > 0) ? 100 * (dt - di) / dt : 0
-  }'
+	local cache="${XDG_RUNTIME_DIR:-/tmp}/tmux-cpu-stat"
+	local u n s i w q sq st total idle pt pi
+	read -r _ u n s i w q sq st _ </proc/stat
+	total=$((u + n + s + i + w + q + sq + st))
+	idle=$((i + w))
+	# [ -r ] first: a failing `<"$cache"` prints its error before a trailing
+	# 2>/dev/null takes effect, so test for the file instead of silencing it.
+	if [ -r "$cache" ] && read -r pt pi <"$cache" && [ "$total" -gt "$pt" ]; then
+		printf '%d%%' $((100 * ((total - pt) - (idle - pi)) / (total - pt)))
+	else
+		printf '0%%'
+	fi
+	echo "$total $idle" >"$cache"
 }
 
+# --- Sys --------------------------------------------------------------
+# ACTIVE: one combined pill (CPU in blue, RAM in mauve inside the same pill)
 sys_info() {
 	local cpu mem
 	cpu=$(cpu_pct)
 	mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{printf "%.1fG", (t-a)/1048576}' /proc/meminfo)
-	pill "$SURFACE" "$BLUE" "$(printf '\U000f035b') $cpu  $(printf '\U000f061a') $mem"
+	pill "$SURFACE" "$BLUE" "$(printf '\U000f035b') $cpu  #[fg=${MAUVE}]$(printf '\U000f061a') $mem"
 }
+
+# ALTERNATE (kept for when you want separate pills): CPU pill + RAM pill.
+# Swap this in by commenting out the active sys_info above.
+# sys_info() {
+# 	local cpu mem
+# 	cpu=$(cpu_pct)
+# 	mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{printf "%.1fG", (t-a)/1048576}' /proc/meminfo)
+# 	pill "$BLUE" "$BG" "$(printf '\U000f035b') $cpu"
+# 	pill "$MAUVE" "$BG" "$(printf '\U000f061a') $mem"
+# }
 
 case "$1" in
 git) git_info "$2" ;;
