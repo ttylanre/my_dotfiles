@@ -297,6 +297,7 @@ alias path='print -l $path'                 # one PATH entry per line
 alias grep='grep --color=auto'
 alias df='df -h'
 alias free='free -h'
+alias t='tmux new-session -A -s main'
 
 # --- Editors ------------------------------------------------
 if has nvim; then
