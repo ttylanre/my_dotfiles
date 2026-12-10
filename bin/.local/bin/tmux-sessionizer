@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+
+# Add as many root directories as you want here (or pass extra paths as CLI arguments)
+PROJECT_DIRS=(
+	"$HOME/Projects"
+	# "$HOME/Work"
+	# "$HOME/dotfiles"
+)
+
+if [[ "$#" -gt 0 ]]; then
+	PROJECT_DIRS+=("$@")
+fi
+
+sanitize_name() {
+	printf '%s' "$1" | tr './()' '___-' | tr -cd '[:alnum:]_-'
+}
+
+create_session() {
+	local sess="$1"
+	local dir="$2"
+
+	tmux new-session -ds "$sess" -n "editor" -c "$dir"
+	tmux send-keys -t "$sess:editor" "nvim" Enter
+
+	tmux new-window -t "$sess" -n "shell" -c "$dir"
+	tmux select-window -t "$sess:editor"
+}
+
+# Collect top-level project folders across all configured roots
+project_roots=()
+for root in "${PROJECT_DIRS[@]}"; do
+	[[ -d "$root" ]] || continue
+	for dir in "$root"/*/; do
+		[[ -d "$dir" ]] || continue
+		project_roots+=("${dir%/}")
+	done
+done
+
+# Menu lines: display_label<TAB>session_name<TAB>path<TAB>type
+menu=""
+seen_sessions=""
+
+# 1. Existing tmux sessions
+if tmux has-session 2>/dev/null; then
+	while IFS= read -r sess; do
+		menu+="[switch] ${sess}"$'\t'"${sess}"$'\t'"${sess}"$'\t'"switch"$'\n'
+		seen_sessions+=$'\n'"${sess}"$'\n'
+	done < <(tmux list-sessions -F '#{session_name}')
+fi
+
+# 2. Top-level projects not already active
+for dir in "${project_roots[@]}"; do
+	name="$(basename "$dir")"
+	sess_name="$(sanitize_name "$name")"
+
+	if [[ "$seen_sessions" == *$'\n'"${sess_name}"$'\n'* ]]; then
+		continue
+	fi
+
+	menu+="[new] ${name}"$'\t'"${sess_name}"$'\t'"${dir}"$'\t'"new"$'\n'
+done
+
+# 3. Worktrees inside each project's .worktrees/
+for dir in "${project_roots[@]}"; do
+	{ [[ -d "$dir/.git" ]] || [[ -f "$dir/.git" ]]; } || continue
+
+	(cd "$dir" && git worktree prune 2>/dev/null) || true
+
+	wt_dir="${dir}/.worktrees"
+	[[ -d "$wt_dir" ]] || continue
+
+	project_name="$(basename "$dir")"
+
+	for branch_dir in "$wt_dir"/*/; do
+		[[ -d "$branch_dir" ]] || continue
+		branch_dir="${branch_dir%/}"
+		branch_name="$(basename "$branch_dir")"
+		sess_name="$(sanitize_name "${project_name}-${branch_name}")"
+
+		if [[ "$seen_sessions" == *$'\n'"${sess_name}"$'\n'* ]]; then
+			label="[switch] ${project_name} (${branch_name})"
+			type="switch"
+		else
+			label="[new] ${project_name} (${branch_name}) [worktree]"
+			type="new"
+		fi
+
+		menu+="${label}"$'\t'"${sess_name}"$'\t'"${branch_dir}"$'\t'"${type}"$'\n'
+	done
+done
+
+[[ -z "$menu" ]] && exit 0
+
+selection="$(
+	printf '%s' "$menu" |
+		LC_ALL=C sort -t$'\t' -k4,4r -k1,1 |
+		fzf --height 100% --delimiter=$'\t' --with-nth=1 --prompt="Workspace > "
+)"
+[[ -z "$selection" ]] && exit 0
+
+sess="$(printf '%s' "$selection" | cut -f2)"
+path="$(printf '%s' "$selection" | cut -f3)"
+type="$(printf '%s' "$selection" | cut -f4)"
+
+if [[ "$type" == "switch" ]]; then
+	if [[ -z "${TMUX:-}" ]]; then
+		tmux attach-session -t "=${sess}"
+	else
+		tmux switch-client -t "=${sess}"
+	fi
+else
+	create_session "$sess" "$path"
+	if [[ -z "${TMUX:-}" ]]; then
+		tmux attach-session -t "=${sess}"
+	else
+		tmux switch-client -t "=${sess}"
+	fi
+fi

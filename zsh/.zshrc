@@ -298,6 +298,8 @@ alias grep='grep --color=auto'
 alias df='df -h'
 alias free='free -h'
 alias t='tmux new-session -A -s main'
+alias tms='~/.local/bin/tmux-sessionizer'
+alias tmw='~/.local/bin/tmux-worktree'
 
 # --- Editors ------------------------------------------------
 if has nvim; then

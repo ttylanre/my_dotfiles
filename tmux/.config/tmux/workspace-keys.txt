@@ -1,0 +1,22 @@
+ WORKSPACE MODE  (prefix, Space)
+
+ FOCUS                          RESIZE
+ h j k l   move                 H J K L   resize 5
+ o         last pane
+ 1-9       pane by number
+
+ PANES                          WINDOWS
+ v / s     split right/below    n / p     next / prev
+ m / M     mark / swap          Tab       last window
+ r / R     rotate / reverse     c         new window
+ z         zoom                 < / >     move left/right
+ b         break to window      ,         rename
+ x         kill pane (exits)    X         kill window (exits)
+
+ LAYOUTS                        TOOLS
+ Space     next layout          w         git worktrees (exits)
+ =         even out             g         checkout branch (exits)
+ F1        even-horizontal      [         copy mode (exits)
+ F2        even-vertical        d         detach
+ F3        main-vertical        ?         this help
+ F4        tiled                q / Esc   leave mode
