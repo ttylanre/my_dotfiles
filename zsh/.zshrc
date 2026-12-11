@@ -5,13 +5,13 @@
 #    1.  Helpers & host detection
 #    2.  Environment & PATH
 #    3.  Oh My Zsh (plugins, vi-mode)
-#    4.  Shell options & history
+#    4.  Shell options, history & zmv / named dirs
 #    5.  Completion
 #    6.  Tool initialisation (starship, zoxide, fzf, bat)
-#    7.  Keybindings
-#    8.  Aliases
+#    7.  Keybindings & custom ZLE widgets
+#    8.  Aliases (standard, suffix & global)
 #    9.  Functions
-#    10. Hooks (long-running command bell, tmux env sync)
+#    10. Hooks (long-running command bell, foot OSC, tmux sync)
 #    11. Local overrides & startup banner
 # ============================================================
 
@@ -23,7 +23,7 @@
 # has <cmd> — true if <cmd> is on PATH (uses zsh's command hash: no fork, fast)
 has() { (( $+commands[$1] )) }
 
-# _confirm "question" — y/N prompt, returns 0 only on "y"
+# _confirm "question" — y/N prompt, returns 0 only on "y" or "Y"
 _confirm() {
     local reply
     read -q "reply?$1 [y/N] "
@@ -114,12 +114,16 @@ VI_MODE_CURSOR_INSERT=6
 VI_MODE_CURSOR_NORMAL=2
 # Redraw the prompt on mode change so Starship's vi indicator updates
 VI_MODE_RESET_PROMPT_ON_MODE_CHANGE=true
+
 # --- web-search plugin --------------------------------------
 ZSH_WEB_SEARCH_ENGINES=(
     arch "https://wiki.archlinux.org/index.php?search="
 )
+
 # --- Plugins ------------------------------------------------
-plugins=(git vi-mode sudo fancy-ctrl-z command-not-found colored-man-pages copypath copyfile extract web-search)
+# Note: `command-not-found` is omitted because Section 9 defines a custom
+# pkgfile + AUR `command_not_found_handler`.
+plugins=(git vi-mode sudo fancy-ctrl-z colored-man-pages copypath copyfile extract web-search)
 
 # Third-party plugins are added only if installed (git clone into $ZSH_CUSTOM/plugins).
 # Order matters:
@@ -141,7 +145,7 @@ fi
 
 
 # ------------------------------------------------------------
-# 4. SHELL OPTIONS & HISTORY
+# 4. SHELL OPTIONS, HISTORY & ZMV / NAMED DIRS
 # ------------------------------------------------------------
 HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
 HISTSIZE=50000
@@ -161,6 +165,19 @@ setopt PUSHD_SILENT
 setopt INTERACTIVE_COMMENTS      # allow # comments on the command line
 
 KEYTIMEOUT=1                     # near-instant ESC in vi-mode (default is 0.4s)
+
+# --- Batch rename / move (`zmv`) ----------------------------
+# Usage:
+#   zmv -n '(*).log' '$1.txt'    # dry run (-n)
+#   zmv -i '(*).log' '$1.txt'    # interactive (-i)
+#   zmv -W '*.log' '*.txt'       # simplified wildcard syntax (-W)
+autoload -Uz zmv
+
+# --- Named directories (`hash -d`) --------------------------
+# Reference anywhere as `~dots`, `~proj`, etc. (only registered if path exists)
+[[ -d "$HOME/dotfiles" ]]  && hash -d dots="$HOME/dotfiles"
+[[ -d "$HOME/projects" ]]  && hash -d proj="$HOME/projects"
+[[ -d "$HOME/Downloads" ]] && hash -d dl="$HOME/Downloads"
 
 
 # ------------------------------------------------------------
@@ -182,8 +199,8 @@ has eza && zstyle ':fzf-tab:complete:(cd|z|zi|ls|eza):*' fzf-preview 'eza -1 --c
 # Starship Initialisation
 has starship && eval "$(starship init zsh)"
 
-# Transient Prompt ------------------------------------------------------------
-# What the old prompts collapse into
+# Transient Prompt -------------------------------------------
+# What previous prompts collapse into after pressing Enter
 TRANSIENT_PROMPT='%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
 
 zle-line-init() {
@@ -214,15 +231,16 @@ zle-line-init() {
 }
 
 zle -N zle-line-init
-# Transient Prompt End ----------------------------------------------------------
+# Transient Prompt End ---------------------------------------
 
 # Zoxide Initialisation
-has zoxide   && eval "$(zoxide init zsh)"      # provides `z` and `zi`
+has zoxide && eval "$(zoxide init zsh)"        # provides `z` and `zi`
 
 # bat is called `batcat` on Debian/Ubuntu
 if   has bat;    then _bat=bat
 elif has batcat; then _bat=batcat
 fi
+
 # Coloured man pages via bat
 if (( ! IS_TERMUX )); then
     [[ -n $_bat ]] && export MANPAGER="sh -c 'col -bx | $_bat -l man -p'"
@@ -230,7 +248,7 @@ else
     export MANPAGER="less"
 fi
 
-# --- fzf (needs fzf ≥ 0.48 for `fzf --zsh`) ------------------
+# --- fzf (needs fzf >= 0.48 for `fzf --zsh`) -----------------
 if has fzf; then
     source <(fzf --zsh)       # Ctrl-R history, Ctrl-T files, Alt-C directories
 
@@ -250,7 +268,6 @@ if has fzf; then
     fi
 
     # Previews — applied only to Ctrl-T / Alt-C, so `cmd | fzf` isn't affected
-    # (the old `alias fzf='fzf --preview ...'` broke non-file input)
     if [[ -n $_bat ]]; then
         FZF_FILE_PREVIEW="$_bat --style=numbers --color=always --line-range :500 {}"
     else
@@ -262,12 +279,30 @@ fi
 
 
 # ------------------------------------------------------------
-# 7. KEYBINDINGS
+# 7. KEYBINDINGS & CUSTOM ZLE WIDGETS
 # ------------------------------------------------------------
+
+# --- Edit command buffer in $EDITOR -------------------------
+# Opens the current command line in $EDITOR (nvim/vim) to edit multi-line commands
+autoload -Uz edit-command-buffer
+zle -N edit-command-buffer
+bindkey -M viins '^X^E' edit-command-buffer     # Ctrl+X Ctrl+E in insert mode
+bindkey -M vicmd '^X^E' edit-command-buffer     # Ctrl+X Ctrl+E in normal mode
+bindkey -M vicmd 'vv'   edit-command-buffer     # `vv` in normal mode
+
+# --- History expansion & undo -------------------------------
+# Expand history expressions (`!!`, `!$`, `!*`) immediately on pressing Space
+bindkey -M viins ' ' magic-space
+
+# Ensure Ctrl+_ (`^_`) undoes the last edit in vi insert mode as well as emacs mode
+bindkey -M viins '^_' undo
+
+# --- Autosuggestion navigation ------------------------------
 # Ctrl+Space → accept the next word of the autosuggestion
 bindkey -M viins '^ ' forward-word
 
-# History substring search: ↑/↓ in insert mode, k/j in normal mode
+# --- History substring search -------------------------------
+# Up/Down in insert mode, k/j in normal mode
 if (( $+widgets[history-substring-search-up] )); then
     for key in '^[[A' '^[OA' "${terminfo[kcuu1]:-}"; do
         [[ -n $key ]] && bindkey -M viins "$key" history-substring-search-up
@@ -279,6 +314,24 @@ if (( $+widgets[history-substring-search-up] )); then
     bindkey -M vicmd 'j' history-substring-search-down
     unset key
 fi
+
+# --- Custom ZLE widgets -------------------------------------
+# Copy the current command line buffer to the system clipboard (uses `clip` from Section 9)
+copy-buffer-to-clipboard() {
+    if [[ -n "$BUFFER" ]]; then
+        printf '%s' "$BUFFER" | clip
+        zle -M "Copied buffer to clipboard"
+    fi
+}
+zle -N copy-buffer-to-clipboard
+bindkey -M viins '^X^C' copy-buffer-to-clipboard
+bindkey -M vicmd '^X^C' copy-buffer-to-clipboard
+
+# --- Hotkey boilerplate insertions (`bindkey -s`) -----------
+# `\C-b` moves the cursor back one character so it lands inside the quotes
+bindkey -M viins -s '^Xgc' 'git commit -m ""\C-b'
+bindkey -M viins -s '^Xga' 'git add -A && git commit -m ""\C-b'
+bindkey -M viins -s '^Xrg' 'rg ""\C-b'
 
 
 # ------------------------------------------------------------
@@ -328,14 +381,29 @@ else
     alias ll='ls -lah'
 fi
 
-# --- cat → bat ----------------------------------------------
+# --- cat -> bat ---------------------------------------------
 # --paging=never keeps it cat-like (no auto-pager); use `bat` directly for paging
 [[ -n $_bat ]] && alias cat="$_bat --paging=never"
 
+# --- Suffix aliases (`alias -s`) ----------------------------
+# Typing `./README.md` or `main.go` directly opens it with the mapped tool
+[[ -n $_bat ]] && alias -s md="$_bat"
+has jq         && alias -s json='jq .'
+alias -s {go,rs,py,ts,tsx,js,jsx,lua,c,h,cpp,sh,zsh,kdl,toml,yaml,yml}='${EDITOR:-nvim}'
+
+# --- Global aliases (`alias -g`) ----------------------------
+# Expands anywhere on the command line; uppercase avoids colliding with filenames/args
+alias -g NE='2>/dev/null'                   # suppress stderr: `du -sh /* NE`
+alias -g NO='1>/dev/null'                   # suppress stdout
+alias -g NUL='&>/dev/null'                  # suppress stdout + stderr
+alias -g JQ='| jq'                          # pipe to jq: `curl -s url JQ`
+alias -g L='| less -R'                      # page ANSI output
+alias -g C='| clip'                         # copy stdout to clipboard via `clip`
+
 # --- Config shortcuts ---------------------------------------
 # Defined from two tables so adding a new one is a single line.
-#   files → open the file in $EDITOR
-#   dirs  → cd into the directory and open it in $EDITOR
+#   files -> open the file in $EDITOR
+#   dirs  -> cd into the directory and open it in $EDITOR
 () {
     local name target
     local -A files=(
@@ -346,7 +414,7 @@ fi
         niriconf      $HOME/.config/niri/config.kdl
         starshipconf  $HOME/.config/starship.toml
         kittyconf     $HOME/.config/kitty/kitty.conf
-		footconf      $HOME/.config/foot/foot.ini
+        footconf      $HOME/.config/foot/foot.ini
         dwmconf       $HOME/suckless-meta/dwm/config.def.h
     )
     local -A dirs=(
@@ -467,15 +535,16 @@ mvg() {
 # mkdirg DIR — create DIR (with parents) and cd into it
 mkdirg() { mkdir -p -- "$1" && cd -- "$1"; }
 
-# change the current working directory when exiting Yazi
+# y — change the current working directory when exiting Yazi
 function y() {
-	local tmp cwd; tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
-	command yazi "$@" --cwd-file="$tmp"
-	IFS= read -r -d '' cwd < "$tmp"
-	[ "$cwd" != "$PWD" ] && [ -d "$cwd" ] && builtin cd -- "$cwd" || builtin true
-	command rm -f -- "$tmp"
+    local tmp cwd; tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
+    command yazi "$@" --cwd-file="$tmp"
+    IFS= read -r -d '' cwd < "$tmp"
+    [ "$cwd" != "$PWD" ] && [ -d "$cwd" ] && builtin cd -- "$cwd" || builtin true
+    command rm -f -- "$tmp"
 }
 
+# mdq FILE — render Markdown in qutebrowser via md-view userscript
 mdq() { qutebrowser ":spawn --userscript md-view file://$(realpath "$1")" ; }
 
 # extract ARCHIVE — unpack almost any archive format
@@ -499,21 +568,22 @@ extract() {
 
 # pkgi / pkgr — fuzzy install and remove (Arch only)
 if (( ! IS_TERMUX )) && has pacman; then
-		# pkgi — fuzzy install from repos + AUR
-		pkgi() {
-				local pkgs=$( (pacman -Slq; has yay && yay -Slqa 2>/dev/null) | sort -u \
-						| fzf -m --preview 'yay -Si {1}' --prompt='install > ')
-				[[ -n $pkgs ]] && yay -S ${=pkgs}
-		}
-# pkgr — fuzzy remove installed packages
-pkgr() {
-		local pkgs=$(pacman -Qq | fzf -m --preview 'pacman -Qi {1}' --prompt='remove > ')
-		[[ -n $pkgs ]] && sudo pacman -Rns ${=pkgs}
-}
+    # pkgi — fuzzy install from repos + AUR
+    pkgi() {
+        local pkgs=$( (pacman -Slq; has yay && yay -Slqa 2>/dev/null) | sort -u \
+                | fzf -m --preview 'yay -Si {1}' --prompt='install > ')
+        [[ -n $pkgs ]] && yay -S ${=pkgs}
+    }
+
+    # pkgr — fuzzy remove installed packages
+    pkgr() {
+        local pkgs=$(pacman -Qq | fzf -m --preview 'pacman -Qi {1}' --prompt='remove > ')
+        [[ -n $pkgs ]] && sudo pacman -Rns ${=pkgs}
+    }
 fi
 
+# fastfetch — pick kitty vs sixel logo protocol automatically (even inside tmux)
 fastfetch() {
-    # Check current env OR query tmux's client environment directly if inside tmux
     local is_kitty="$KITTY_WINDOW_ID"
     if [[ -z "$is_kitty" && -n "$TMUX" ]]; then
         is_kitty=$(tmux show-environment KITTY_WINDOW_ID 2>/dev/null | grep -v '^-' | cut -d= -f2)
@@ -563,16 +633,16 @@ backup() { cp -a -- "$1" "$1.bak.$(date +%Y%m%d-%H%M%S)"; }
 # up N — go up N directories
 up() { local d=""; for ((i=0; i<${1:-1}; i++)); do d+="../"; done; cd "$d"; }
 
-# take FILE — mkdir + touch + edit helper for new scripts
+# newscript FILE — create executable bash script with strict mode and open in $EDITOR
 newscript() { print -r -- "#!/usr/bin/env bash\nset -euo pipefail\n" > "$1" && chmod +x "$1" && $EDITOR "$1"; }
 
 # cheat QUERY — fetch cheat sheets from cheat.sh
 cheat() { curl -s "cheat.sh/${(j:+:)@}" | ${PAGER:-less}; }
 
-# weather — quick terminal forecast
+# weather [CITY] — quick terminal forecast (defaults to Lagos)
 weather() { curl -s "wttr.in/${1:-Lagos}?0"; }
 
-# bigfiles — largest files under the current directory
+# bigfiles [N] — largest files under the current directory
 bigfiles() { du -ah . 2>/dev/null | sort -hr | head -n ${1:-20}; }
 
 # --- System maintenance -------------------------------------
@@ -607,45 +677,46 @@ update() {
     fi
 }
 
+# command_not_found_handler — look up missing commands in Arch repos (pkgfile) or AUR (yay)
 command_not_found_handler() {
-  local cmd="$1"
-  local aur_helper="yay"
-  local -a pkgs
+    local cmd="$1"
+    local aur_helper="yay"
+    local -a pkgs
 
-  # 1. Official repositories via pkgfile -> sudo pacman
-  pkgs=(${(f)"$(pkgfile -b -q -- "$cmd" 2>/dev/null)"})
+    # 1. Official repositories via pkgfile -> sudo pacman
+    if has pkgfile; then
+        pkgs=(${(f)"$(pkgfile -b -q -- "$cmd" 2>/dev/null)"})
 
-  if (( ${#pkgs[@]} == 1 )); then
-    local pkg="${pkgs[1]}"
-    local response
-    read -r "response?Install official package $pkg via sudo pacman? [Y/n] "
-    [[ -z "$response" || "$response" = [Yy] ]] || return 127
-    sudo pacman -S -- "$pkg"
-    return $?
-  elif (( ${#pkgs[@]} > 1 )); then
-    printf '%s may be found in the following official packages:\n' "$cmd"
-    printf '  %s\n' "${pkgs[@]}"
-    return 127
-  fi
-
-  # 2. No official match -> AUR search & install via yay or paru
-  if command -v "$aur_helper" >/dev/null 2>&1; then
-    local response
-    read -r "response?No official package found. Search AUR for '$cmd' with $aur_helper? [Y/n] "
-    if [[ -z "$response" || "$response" = [Yy] ]]; then
-      "$aur_helper" -Ss -- "$cmd"
-      local aur_pkg
-      read -r "aur_pkg?Enter exact AUR package name to install (or press Enter to cancel): "
-      [[ -n "$aur_pkg" ]] && "$aur_helper" -S -- "$aur_pkg"
-      return $?
+        if (( ${#pkgs[@]} == 1 )); then
+            local pkg="${pkgs[1]}"
+            if _confirm "Install official package '$pkg' via sudo pacman?"; then
+                sudo pacman -S -- "$pkg"
+                return $?
+            fi
+            return 127
+        elif (( ${#pkgs[@]} > 1 )); then
+            printf '%s may be found in the following official packages:\n' "$cmd"
+            printf '  %s\n' "${pkgs[@]}"
+            return 127
+        fi
     fi
-  fi
 
-  printf 'zsh: command not found: %s\n' "$cmd" >&2
-  return 127
+    # 2. No official match -> AUR search & install via yay
+    if has "$aur_helper"; then
+        if _confirm "No official package found. Search AUR for '$cmd' with $aur_helper?"; then
+            "$aur_helper" -Ss -- "$cmd"
+            local aur_pkg
+            read -r "aur_pkg?Enter exact AUR package name to install (or press Enter to cancel): "
+            [[ -n "$aur_pkg" ]] && "$aur_helper" -S -- "$aur_pkg"
+            return $?
+        fi
+    fi
+
+    printf 'zsh: command not found: %s\n' "$cmd" >&2
+    return 127
 }
 
-# recomp — rebuild and install dwm from a fresh config.h (runs in a subshell: your cwd is untouched)
+# recomp — rebuild and install dwm from a fresh config.h (runs in a subshell: cwd untouched)
 recomp() {
     ( cd ~/suckless-meta/dwm && rm -f config.h && sudo make clean install )
 }
@@ -855,16 +926,21 @@ nuke() {
 # --- Todo list ----------------------------------------------
 # todo              list tasks
 # todo <text>       add a task
-# todo rm <number>  remove a task
+# todo rm <number>  remove a task (portable across GNU/BSD/Termux)
 # todo clear        remove everything
 todo() {
     local file=$HOME/.todo
     case "$1" in
         "")    [[ -s $file ]] && command cat -n "$file" || echo "No tasks."; return ;;
         clear) : > "$file" && echo "Cleared." ;;
-        rm)    if [[ $2 == <-> ]]; then sed -i "${2}d" "$file" && echo "Removed #$2."
-               else echo "Usage: todo rm <number>"; return 1; fi ;;
-        *)     echo "$*" >> "$file" && cat -n $file ;;
+        rm)    if [[ $2 == <-> && -f $file ]]; then
+                   local tmp=$(mktemp)
+                   awk -v line="$2" 'NR != line' "$file" > "$tmp" && mv -- "$tmp" "$file"
+                   echo "Removed #$2."
+               else
+                   echo "Usage: todo rm <number>"; return 1
+               fi ;;
+        *)     echo "$*" >> "$file" && command cat -n "$file" ;;
     esac
     # Refresh the login banner if you have one
     [[ -r ~/scripts/rbanner.sh ]] && source ~/scripts/rbanner.sh
@@ -881,6 +957,8 @@ clip() {
 
     if [[ -n "$WAYLAND_DISPLAY" && -z "$SSH_CONNECTION" ]] && command -v wl-copy >/dev/null; then
         printf '%s' "$data" | wl-copy
+    elif (( IS_TERMUX )) && command -v termux-clipboard-set >/dev/null; then
+        printf '%s' "$data" | termux-clipboard-set
     else
         local b64
         b64=$(printf '%s' "$data" | base64 | tr -d '\r\n')
@@ -891,7 +969,6 @@ clip() {
         fi
     fi
 }
-
 
 
 # ------------------------------------------------------------
@@ -947,6 +1024,7 @@ chpwd-osc7-pwd() {
 
 add-zsh-hook chpwd chpwd-osc7-pwd
 osc7-pwd                         # report the starting directory too (chpwd only fires on cd)
+
 # --- Sync Wayland/niri variables into tmux panes ------------
 # (tmux show-environment accepts ONE variable per call, so loop)
 if [[ -n $TMUX ]]; then
@@ -955,6 +1033,7 @@ if [[ -n $TMUX ]]; then
     done
     unset _var
 fi
+
 
 # ------------------------------------------------------------
 # 11. LOCAL OVERRIDES & STARTUP BANNER
