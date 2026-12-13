@@ -176,7 +176,7 @@ autoload -Uz zmv
 # --- Named directories (`hash -d`) --------------------------
 # Reference anywhere as `~dots`, `~proj`, etc. (only registered if path exists)
 [[ -d "$HOME/dotfiles" ]]  && hash -d dots="$HOME/dotfiles"
-[[ -d "$HOME/projects" ]]  && hash -d proj="$HOME/projects"
+[[ -d "$HOME/Projects" ]]  && hash -d proj="$HOME/Projects"
 [[ -d "$HOME/Downloads" ]] && hash -d dl="$HOME/Downloads"
 
 
