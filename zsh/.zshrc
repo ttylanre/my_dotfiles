@@ -201,7 +201,11 @@ has starship && eval "$(starship init zsh)"
 
 # Transient Prompt -------------------------------------------
 # What previous prompts collapse into after pressing Enter
-TRANSIENT_PROMPT='%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+# TRANSIENT_PROMPT='%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+# Transient prompts with blankline above
+# TRANSIENT_PROMPT=$'\n%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+# Transient prompts with blankline above only when it errors
+TRANSIENT_PROMPT=$'%(?..\n)%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
 
 zle-line-init() {
   emulate -L zsh
@@ -389,7 +393,7 @@ fi
 # Typing `./README.md` or `main.go` directly opens it with the mapped tool
 [[ -n $_bat ]] && alias -s md="$_bat"
 has jq         && alias -s json='jq .'
-alias -s {go,rs,py,ts,tsx,js,jsx,lua,c,h,cpp,sh,zsh,kdl,toml,yaml,yml}='${EDITOR:-nvim}'
+alias -s {go,rs,py,ts,tsx,js,jsx,lua,c,h,cpp,zsh,kdl,toml,yaml,yml}='${EDITOR:-nvim}'
 
 # --- Global aliases (`alias -g`) ----------------------------
 # Expands anywhere on the command line; uppercase avoids colliding with filenames/args
@@ -1045,7 +1049,7 @@ fi
 # Startup banner — skip with:  NO_BANNER=1 zsh
 if [[ -o interactive && -z ${NO_BANNER:-} ]]; then
     if (( IS_TERMUX )) && has ff; then
-        ff                       # custom Termux fetch script
+        # ff                       # custom Termux fetch script
     elif has fastfetch; then
         fastfetch
     fi
