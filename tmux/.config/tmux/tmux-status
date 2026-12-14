@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# tmux status helpers.  Usage: status.sh git <pane_path> | status.sh sys
-# Install to ~/.config/tmux/status.sh and chmod +x.
+# tmux status helpers.  Usage: tmux-status right <pane_path> [client_width] | git <pane_path> | sys [width] | time
+# Installed via stow to ~/.config/tmux/tmux-status (chmod +x).
 #
 # STUDY NOTES
 #   Lines marked "OLD" are the previous version, kept commented out.
@@ -15,6 +15,11 @@
 #     6. git: stash count via --show-stash (git 2.35+), parsed in the same awk
 #     7. git: in-progress state (REBASE 2/5, MERGE, PICK, REVERT, BISECT, AM)
 #     8. git: GIT_UNTRACKED knob for huge repos (drops the ?N count when "no")
+#     9. right: combined git + sys/time subcommand so status-right pays only ONE
+#        load_palette() tmux IPC call per refresh instead of two
+#    10. adaptive tail (is_compact): shows CPU/RAM on desktop, and switches to a
+#        compact time-only pill via bash built-in printf '%(...)T' on Termux
+#        (where /proc is restricted) or small/narrow terminals (< COMPACT_WIDTH)
 export LC_ALL=C.UTF-8
 
 # --- Settings ---------------------------------------------------------
@@ -23,6 +28,8 @@ export LC_ALL=C.UTF-8
 GIT_UNTRACKED="normal"
 # NEW (6): icon shown before the stash count. Change to taste.
 STASH_ICON="⚑"
+# NEW (10): client width threshold (columns) below which CPU/RAM switches to time-only.
+COMPACT_WIDTH=110
 
 # --- Palette ----------------------------------------------------------
 # OLD: hard-coded copies of the palette. These could drift from tmux.conf.
@@ -114,20 +121,21 @@ git_state() {
 }
 
 git_info() {
-	cd "$1" 2>/dev/null || exit 0
+	# Use `return` (not `exit`) so `right` still prints datetime_info outside git repos
+	cd "$1" 2>/dev/null || return 0
 	local out branch ahead behind staged modified untracked stash stats="" state gd
 
 	# OLD: plain git status. It can take index.lock while refreshing the index,
 	#      which collides with your own git add/commit when tmux polls.
 	# one git call; timeout keeps huge repos from stalling the status bar
-	# out=$(timeout 1 git status --porcelain=v2 --branch 2>/dev/null) || exit 0
+	# out=$(timeout 1 git status --porcelain=v2 --branch 2>/dev/null) || return 0
 
 	# NEW (1): --no-optional-locks goes before the subcommand (it is a git option).
 	# NEW (6): --show-stash adds a "# stash <N>" header line (needs git 2.35+).
 	# NEW (8): --untracked-files is driven by GIT_UNTRACKED above.
 	out=$(timeout 1 git --no-optional-locks status --porcelain=v2 --branch --show-stash \
-		--untracked-files="$GIT_UNTRACKED" 2>/dev/null) || exit 0
-	[ -n "$out" ] || exit 0
+		--untracked-files="$GIT_UNTRACKED" 2>/dev/null) || return 0
+	[ -n "$out" ] || return 0
 
 	# OLD: awk only read branch.head, so a detached HEAD needed a second git call below.
 	# read -r branch ahead behind staged modified untracked < <(awk '
@@ -156,7 +164,7 @@ git_info() {
 		END {if (b=="(detached)") b=o; printf "%s %d %d %d %d %d %d", b, a, d, s, m, u, t}
 	' <<<"$out")
 
-	[ -n "$branch" ] || exit 0
+	[ -n "$branch" ] || return 0
 
 	# NEW (7): one rev-parse fork to find the git dir, then file tests.
 	#          (--absolute-git-dir is also correct inside linked worktrees.)
@@ -205,30 +213,56 @@ git_info() {
 #   }'
 # }
 
-# NEW (3): CPU usage % averaged since the previous refresh.
-#      Reads /proc/stat once with the shell's own `read` (no forks), diffs it
-#      against the totals saved last time, then saves the new totals.
-#      Fields: user nice system idle iowait irq softirq steal
-#      total = all eight, idle = idle + iowait (same math as the old version).
-#      First run after boot (no cache yet) prints 0%.
+# --- Adaptive Compact Check (NEW 10) ----------------------------------
+# Returns 0 (compact time-only mode) on Termux/Android, when /proc stats are
+# unreadable, or when #{client_width} is narrower than COMPACT_WIDTH columns.
+is_compact() {
+	local width="${1:-}"
+	if [ -n "${TERMUX_VERSION:-}" ] || [ "${PREFIX:-}" = "/data/data/com.termux/files/usr" ] ||
+		[ ! -r /proc/stat ] || [ ! -r /proc/meminfo ]; then
+		return 0
+	fi
+	if [[ "$width" =~ ^[0-9]+$ ]] && [ "$width" -gt 0 ] && [ "$width" -lt "$COMPACT_WIDTH" ]; then
+		return 0
+	fi
+	return 1
+}
+
+# --- Time (Termux / small devices) ------------------------------------
+# Uses bash >= 4.2's built-in `printf -v ... '%(...)T' -1` (-1 = now), so there
+# are zero external `date` forks and zero /proc reads.
+time_info() {
+	local clock
+	printf -v clock '%(%H:%M)T' -1
+	pill "$SURFACE" "$GREEN" "$(printf '\U000f144e') $clock"
+}
+
+# ALTERNATE (time + date if you have extra horizontal room):
+# time_info() {
+# 	local day clock
+# 	printf -v day '%(%d-%b)T' -1
+# 	printf -v clock '%(%H:%M)T' -1
+# 	pill "$SURFACE" "$BLUE" "$(printf '\U000f00ed') $day  #[fg=${GREEN}]$(printf '\U000f144e') $clock"
+# }
+
+# --- CPU & RAM (Desktop) ----------------------------------------------
+# NEW (3): CPU usage % averaged since the previous refresh (single shell `read`,
+# atomic cache write via temp file + mv, numeric validation).
 cpu_pct() {
 	local cache="${XDG_RUNTIME_DIR:-/tmp}/tmux-cpu-stat"
 	local u n s i w q sq st total idle pt pi
 	read -r _ u n s i w q sq st _ </proc/stat
 	total=$((u + n + s + i + w + q + sq + st))
 	idle=$((i + w))
-	# [ -r ] first: a failing `<"$cache"` prints its error before a trailing
-	# 2>/dev/null takes effect, so test for the file instead of silencing it.
-	if [ -r "$cache" ] && read -r pt pi <"$cache" && [ "$total" -gt "$pt" ]; then
+	if [ -r "$cache" ] && read -r pt pi <"$cache" &&
+		[[ "$pt" =~ ^[0-9]+$ && "$pi" =~ ^[0-9]+$ ]] && [ "$total" -gt "$pt" ]; then
 		printf '%d%%' $((100 * ((total - pt) - (idle - pi)) / (total - pt)))
 	else
 		printf '0%%'
 	fi
-	echo "$total $idle" >"$cache"
+	printf '%s %s\n' "$total" "$idle" >"$cache.tmp" && mv -f "$cache.tmp" "$cache"
 }
 
-# --- Sys --------------------------------------------------------------
-# ACTIVE: one combined pill (CPU in blue, RAM in mauve inside the same pill)
 sys_info() {
 	local cpu mem
 	cpu=$(cpu_pct)
@@ -236,17 +270,22 @@ sys_info() {
 	pill "$SURFACE" "$BLUE" "$(printf '\U000f035b') $cpu  #[fg=${MAUVE}]$(printf '\U000f061a') $mem"
 }
 
-# ALTERNATE (kept for when you want separate pills): CPU pill + RAM pill.
-# Swap this in by commenting out the active sys_info above.
-# sys_info() {
-# 	local cpu mem
-# 	cpu=$(cpu_pct)
-# 	mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{printf "%.1fG", (t-a)/1048576}' /proc/meminfo)
-# 	pill "$BLUE" "$BG" "$(printf '\U000f035b') $cpu"
-# 	pill "$MAUVE" "$BG" "$(printf '\U000f061a') $mem"
-# }
-
 case "$1" in
+right)
+	git_info "$2"
+	if is_compact "${3:-}"; then
+		time_info
+	else
+		sys_info
+	fi
+	;;
 git) git_info "$2" ;;
-sys) sys_info ;;
+time) time_info ;;
+sys)
+	if is_compact "${2:-}"; then
+		time_info
+	else
+		sys_info
+	fi
+	;;
 esac

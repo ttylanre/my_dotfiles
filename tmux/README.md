@@ -1,77 +1,77 @@
-# 🚀 The "Hyper-Productive" Tmux Configuration
+# Tmux Configuration
 
-This is a professional-grade `tmux` environment designed for developers who value speed, aesthetics, and session persistence. It features the **Catppuccin Mocha** color palette, **Nerd Font** icons, and **Vim-style** navigation.
-
----
-
-## 📋 Prerequisites
-
-To ensure the icons and features work correctly, you need:
-
-1.  **Nerd Font:** Install a [Nerd Font](https://www.nerdfonts.com/) and set it as your terminal's font (e.g., *JetBrainsMono Nerd Font*).
-2.  **TPM (Tmux Plugin Manager):**
-    ```bash
-    git clone [https://github.com/tmux-plugins/tpm](https://github.com/tmux-plugins/tpm) ~/.tmux/plugins/tpm
-    ```
-3.  **FZF:** Required for the fuzzy session switcher.
-    * `brew install fzf` (macOS) or `sudo apt install fzf` (Linux).
+A Catppuccin Mocha `tmux` setup (requires `tmux >= 3.3` for `popup-border-lines`; `tmux 3.8+` for native floating panes) built for both Linux desktop (Wayland/Niri) and Android/Termux.
 
 ---
 
-## 🛠️ Installation
+## Prerequisites
 
-1.  Backup your existing config: `mv ~/.tmux.conf ~/.tmux.conf.bak` (if applicable).
-2.  Create your new config: `nano ~/.tmux.conf` and paste the configuration code.
-3.  **Install Plugins:** Open tmux and press `Ctrl-a` followed by `I` (capital I).
-4.  **Reload:** Press `Ctrl-a` followed by `r` to refresh the UI.
-
----
-
-## ✨ Key Features
-
-* **🎨 Pro Aesthetics:** Uses the Catppuccin Mocha theme with Powerline separators (``, ``).
-* **⌨️ Ergonomic Prefix:** Uses `Ctrl-a` instead of the default `Ctrl-b`.
-* **⚡ Visual Feedback:** A lightning bolt icon appears in the status bar when the prefix is active.
-* **📂 FZF Switcher:** `Prefix + s` allows you to fuzzy-search and jump between sessions instantly.
-* **🔋 Cross-Platform:** Battery and system status work on both macOS and Linux via `tmux-battery`.
-* **💾 Auto-Persistence:** Sessions are auto-saved every 15 minutes and restored on startup.
+1. **Nerd Font** (e.g., *JetBrainsMono Nerd Font*) in your terminal for status pills and Nerd Font glyphs.
+2. **TPM (Tmux Plugin Manager)** — included as a git submodule at `tmux/.tmux/plugins/tpm` (auto-clones on first launch if missing).
+3. **CLI tools:**
+   - `fzf` and `zoxide` (for `tmux-sessionx`, `tmux-worktree`, `tmux-sessionizer`, and branch checkout)
+   - `eza` (directory tree preview in `tmux-sessionx`)
+   - `lazygit` and `btop` (optional popups)
+   - Clipboard: `wl-copy` / `xclip` on Linux, or `termux-clipboard-set` (Termux:API) on Termux
 
 ---
 
-## 📖 Cheat Sheet
+## Installation
 
-### 󱂬 Session & System
-| Key | Action |
-| :--- | :--- |
-| `Prefix + r` | 󰑓 Reload Config |
-| `Prefix + s` |  FZF Session Switcher |
-| `Prefix + d` | 󱊄 Detach Session |
-| `Prefix + I / U` | 󰚰 Install / Update Plugins |
-
-###  Window & Pane Management
-| Key | Action |
-| :--- | :--- |
-| `Prefix + |` | 󰤼 Split Vertical |
-| `Prefix + -` | 󰤼 Split Horizontal |
-| `Prefix + h/j/k/l` | 󰜶 Move Pane (Vim Style) |
-| `Prefix + H/J/K/L` | 󰜴 Resize Pane (Step 5) |
-| `Prefix + S` | 󰓦 Toggle Pane Synchronization |
-| `Prefix + z` | 󰊓 Zoom/Unzoom Pane |
-
-### 󰇚 Copy Mode (Vim Style)
-| Key | Action |
-| :--- | :--- |
-| `Prefix + [` | Enter Copy Mode |
-| `v` | Start Selection |
-| `y` | Copy Selection |
-| `Prefix + ]` | Paste Buffer |
-
----
-
-## 🚀 Automation Script
-To launch a pre-configured workspace, use a shell script alias:
+From the dotfiles repo root:
 
 ```bash
-# Example alias in your .zshrc or .bashrc
-alias dev="~/.tmux-start.sh"
+git submodule update --init --recursive
+stow tmux bin
+```
 
+Launch `tmux` and press `C-a I` to install plugins via TPM, then `C-a r` to reload.
+
+---
+
+## Architecture & Key Features
+
+- **Custom Prefix (`C-a`):** Bound via `prefix None` + `switch-client -T prefix \; refresh-client` so the border and status pill turn peach (`#fab387`) immediately when prefix is pending (`C-a Esc` cancels immediately; `C-a C-a` sends literal `C-a`).
+- **Modal Workspace Layer (`Prefix + Space`):** Enters the `workspace` key table (mauve `#cba6f7` border/pill) for repeatable pane/window/layout actions without re-pressing the prefix. Press `?` inside workspace mode for the cheat sheet ([workspace-keys.txt](.config/tmux/workspace-keys.txt)), or `q` / `Esc` / mouse click to exit.
+- **Native Floating Panes & Popups:** Centered floats (`Prefix + *`, toggle tile/float with `Prefix + @`), `lazygit` (`Prefix + G`), `btop` (`Prefix + B`), and a toggleable `scratchpad` popup (`Prefix + \`, filtered out of `sessionx`).
+- **Nested Tmux Passthrough (`F12`):** Switches to key-table `off` and dims the status bar so keys pass through to an inner/remote `tmux` session; press `F12` again to restore.
+- **Cross-Platform Clipboard & Status:**
+  - `tmux-yank` uses `wl-copy`/`xclip` on Linux and falls back to `termux-clipboard-set` via `@custom_copy_command` on Termux, keeping selections highlighted (`copy-pipe-no-clear`).
+  - [tmux-status](.config/tmux/tmux-status) renders git status (`--no-optional-locks`, stash count, rebase/merge state) plus CPU/RAM on desktop or a compact time-only pill (`HH:MM`) on Termux / narrow terminals (`< 110` columns).
+  - [tmux-notify](.config/tmux/tmux-notify) sends desktop notifications via `notify-send` on `alert-bell` and per-window `alert-silence` (`Prefix + _`).
+- **Session Persistence:** `tmux-resurrect` + `tmux-continuum` auto-save every 15 minutes and restore on startup (with `nvim` session strategy).
+
+---
+
+## Quick Reference
+
+### General & Prefix (`C-a`)
+| Key | Action |
+| :--- | :--- |
+| `C-a C-a` | Send literal `C-a` |
+| `C-a Esc` | Cancel prefix mode |
+| `C-a Space` | Enter **workspace mode** |
+| `C-a r` / `C-a e` | Reload config / edit & reload config |
+| `C-a s` | `tmux-sessionx` fuzzy session switcher |
+| `C-a \|` / `C-a -` / `C-a c` | Split horizontal / vertical / new window (keeps cwd) |
+| `C-a n` / `C-a p` / `S-Left` / `S-Right` | Next / prev / reorder window |
+| `C-h/j/k/l` / `C-\` | Navigate panes & Neovim splits (`vim-tmux-navigator`) |
+| `C-a *` / `C-a @` / `C-a J` | New float / toggle float↔tiled / join pane |
+| `C-a G` / `C-a B` / `C-a \` | Popups: `lazygit` / `btop` / `scratchpad` |
+| `C-a _` / `C-a S` | Toggle 30s silence monitor / sync panes |
+| `C-a R` / `C-a K` | Respawn dead pane / clear scrollback history |
+| `F12` | Toggle passthrough mode (`off` key table) |
+
+### Copy Mode (`Prefix + [`)
+| Key | Action |
+| :--- | :--- |
+| `v` / `C-v` | Begin selection / rectangle toggle |
+| `y` / Mouse drag | Copy to system clipboard without clearing selection |
+| `L` | Toggle hybrid line numbers |
+| `M-k` / `M-j` | Previous / next shell prompt |
+| `Esc` | Clear selection (or exit copy mode if none) |
+
+### Companion Scripts (`bin/.local/bin/`)
+- `tmux-sessionizer` — Fuzzy-switch or create project & `.worktrees/` sessions (`editor` + `shell` windows).
+- `tmux-worktree` — Create, switch, or remove `git worktree` checkouts and their paired `<project>(<branch>)` tmux sessions (`Prefix + Space, w`).
+- `foot-tmux` — `fuzzel`-based Niri window/client & tmux pane switcher.
