@@ -176,7 +176,7 @@ autoload -Uz zmv
 # --- Named directories (`hash -d`) --------------------------
 # Reference anywhere as `~dots`, `~proj`, etc. (only registered if path exists)
 [[ -d "$HOME/dotfiles" ]]  && hash -d dots="$HOME/dotfiles"
-[[ -d "$HOME/projects" ]]  && hash -d proj="$HOME/projects"
+[[ -d "$HOME/Projects" ]]  && hash -d proj="$HOME/Projects"
 [[ -d "$HOME/Downloads" ]] && hash -d dl="$HOME/Downloads"
 
 
@@ -201,7 +201,11 @@ has starship && eval "$(starship init zsh)"
 
 # Transient Prompt -------------------------------------------
 # What previous prompts collapse into after pressing Enter
-TRANSIENT_PROMPT='%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+# TRANSIENT_PROMPT='%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+# Transient prompts with blankline above
+# TRANSIENT_PROMPT=$'\n%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
+# Transient prompts with blankline above only when it errors
+TRANSIENT_PROMPT=$'%(?..\n)%F{#6c7086}%*%f %(?.%F{#cba6f7}.%F{#f38ba8})➤%f '
 
 zle-line-init() {
   emulate -L zsh
@@ -365,11 +369,11 @@ fi
 # alias y='yazi'
 
 # --- Open files with the desktop default --------------------
-if has termux-open; then
-    alias open='termux-open'
-elif has xdg-open; then
-    alias open='xdg-open'
-fi
+# if has termux-open; then
+#     alias open='termux-open'
+# elif has xdg-open; then
+#     alias open='xdg-open'
+# fi
 
 # --- Listing (eza) ------------------------------------------
 if has eza; then
@@ -389,7 +393,7 @@ fi
 # Typing `./README.md` or `main.go` directly opens it with the mapped tool
 [[ -n $_bat ]] && alias -s md="$_bat"
 has jq         && alias -s json='jq .'
-alias -s {go,rs,py,ts,tsx,js,jsx,lua,c,h,cpp,sh,zsh,kdl,toml,yaml,yml}='${EDITOR:-nvim}'
+alias -s {go,rs,py,ts,tsx,js,jsx,lua,c,h,cpp,zsh,kdl,toml,yaml,yml}='${EDITOR:-nvim}'
 
 # --- Global aliases (`alias -g`) ----------------------------
 # Expands anywhere on the command line; uppercase avoids colliding with filenames/args
@@ -534,6 +538,37 @@ mvg() {
 
 # mkdirg DIR — create DIR (with parents) and cd into it
 mkdirg() { mkdir -p -- "$1" && cd -- "$1"; }
+
+# open [targets...] — cross-platform opener (Termux, Wayland/X11 GUI, TTY fallback)
+#   - Defaults to `.` when called with no arguments
+#   - Accepts multiple files/URLs and backgrounds GUI apps silently via xdg-open
+#   - Falls back to yazi (dirs) or $EDITOR (files) in headless TTY/SSH sessions
+open() {
+    if (( $# == 0 )); then
+        set -- .
+    fi
+
+    local target
+    for target in "$@"; do
+        if (( IS_TERMUX )) && has termux-open; then
+            termux-open "$target"
+        elif [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && has xdg-open; then
+            nohup xdg-open "$target" >/dev/null 2>&1 &!
+        elif [[ -d "$target" ]]; then
+            if has yazi; then
+                yazi "$target"
+            else
+                ls -la "$target"
+            fi
+        elif [[ -f "$target" ]]; then
+            ${EDITOR:-nvim} "$target"
+        else
+            print -u2 "open: cannot open '$target' (no GUI display or handler)"
+            return 1
+        fi
+    done
+}
+
 
 # y — change the current working directory when exiting Yazi
 function y() {
@@ -1045,7 +1080,7 @@ fi
 # Startup banner — skip with:  NO_BANNER=1 zsh
 if [[ -o interactive && -z ${NO_BANNER:-} ]]; then
     if (( IS_TERMUX )) && has ff; then
-        ff                       # custom Termux fetch script
+        # ff                       # custom Termux fetch script
     elif has fastfetch; then
         fastfetch
     fi
