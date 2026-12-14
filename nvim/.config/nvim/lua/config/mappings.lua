@@ -186,23 +186,23 @@ local function toggle_zen_mode()
 	local in_tmux = os.getenv("TMUX") ~= nil
 
 	if not zen_mode_active then
-		-- 1. Save original options (using vim.opt_local for window options)
+		-- 1. Save raw boolean/string/number values (vim.opt_local.* returns Option wrappers, not values)
 		original_settings = {
-			number = vim.opt_local.number,
-			relativenumber = vim.opt_local.relativenumber,
-			signcolumn = vim.opt_local.signcolumn,
-			foldcolumn = vim.opt_local.foldcolumn,
-			laststatus = vim.opt.laststatus,
-			showtabline = vim.opt.showtabline,
+			number = vim.wo.number,
+			relativenumber = vim.wo.relativenumber,
+			signcolumn = vim.wo.signcolumn,
+			foldcolumn = vim.wo.foldcolumn,
+			laststatus = vim.o.laststatus,
+			showtabline = vim.o.showtabline,
 		}
 
 		-- 2. Hide Neovim UI elements
-		vim.opt_local.number = false
-		vim.opt_local.relativenumber = false
-		vim.opt_local.signcolumn = "no"
-		vim.opt_local.foldcolumn = "0"
-		vim.opt.laststatus = 0
-		vim.opt.showtabline = 0
+		vim.wo.number = false
+		vim.wo.relativenumber = false
+		vim.wo.signcolumn = "no"
+		vim.wo.foldcolumn = "0"
+		vim.o.laststatus = 0
+		vim.o.showtabline = 0
 
 		-- 3. Enable Twilight if loaded
 		if pcall(vim.cmd, "TwilightEnable") then
@@ -220,12 +220,12 @@ local function toggle_zen_mode()
 		vim.notify("Zen Mode: ON", vim.log.levels.INFO)
 	else
 		-- 1. Restore window/global options
-		vim.opt_local.number = original_settings.number
-		vim.opt_local.relativenumber = original_settings.relativenumber
-		vim.opt_local.signcolumn = original_settings.signcolumn
-		vim.opt_local.foldcolumn = original_settings.foldcolumn
-		vim.opt.laststatus = original_settings.laststatus
-		vim.opt.showtabline = original_settings.showtabline
+		vim.wo.number = original_settings.number
+		vim.wo.relativenumber = original_settings.relativenumber
+		vim.wo.signcolumn = original_settings.signcolumn
+		vim.wo.foldcolumn = original_settings.foldcolumn
+		vim.o.laststatus = original_settings.laststatus
+		vim.o.showtabline = original_settings.showtabline
 
 		-- 2. Disable Twilight
 		if pcall(vim.cmd, "TwilightDisable") then
@@ -233,9 +233,9 @@ local function toggle_zen_mode()
 			pcall(vim.cmd, "Twilight")
 		end
 
-		-- 3. Restore Tmux status line
+		-- 3. Unset session status override so tmux falls back to its global setting
 		if in_tmux then
-			vim.fn.system("tmux set status on")
+			vim.fn.system("tmux set -u status")
 		end
 
 		zen_mode_active = false
@@ -350,9 +350,13 @@ vim.api.nvim_create_autocmd("VimResized", {
 -- ─────────────────────────────────────────────
 -- Run Button
 -- ─────────────────────────────────────────────
+-- Dedicated state for <F2> runner so it never clobbers or leaks the <A-\> shell buffer
+local run_state = { buf = -1, win = -1 }
+table.insert(all_floats, run_state)
+
 local function run_current_file_with_args()
 	local filetype = vim.bo.filetype
-	local filename = vim.fn.expand("%:t")
+	local filename = vim.fn.shellescape(vim.fn.expand("%:t"))
 	local base_cmd = ""
 
 	if filetype == "java" then
@@ -381,19 +385,23 @@ local function run_current_file_with_args()
 		local file_dir = vim.fn.expand("%:p:h")
 		local cd_and_run = "cd " .. vim.fn.shellescape(file_dir) .. " && " .. final_cmd
 
-		local state = term_instance.state
-		if vim.api.nvim_win_is_valid(state.win) then
-			vim.api.nvim_win_close(state.win, true)
+		-- Clean up any previous runner window/buffer before launching a new run
+		if vim.api.nvim_win_is_valid(run_state.win) then
+			vim.api.nvim_win_close(run_state.win, true)
 		end
+		if run_state.buf ~= -1 and vim.api.nvim_buf_is_valid(run_state.buf) then
+			vim.api.nvim_buf_delete(run_state.buf, { force = true })
+		end
+
 		local win_state = create_floating_window({})
-		state.buf, state.win = win_state.buf, win_state.win
+		run_state.buf, run_state.win = win_state.buf, win_state.win
 
 		vim.fn.termopen(cd_and_run, {
 			on_exit = function()
-				if vim.api.nvim_win_is_valid(state.win) then
-					vim.api.nvim_win_hide(state.win)
+				if vim.api.nvim_win_is_valid(run_state.win) then
+					vim.api.nvim_win_hide(run_state.win)
 				end
-				state.buf = -1
+				run_state.buf = -1
 			end,
 		})
 		vim.cmd("startinsert")

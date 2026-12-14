@@ -24,6 +24,7 @@ local options = {
 	cindent = true,
 	autoindent = true,
 	tabstop = 4,
+	shiftwidth = 4, -- Match tabstop so >>, <<, and cindent don't default to 8
 
 	foldmethod = "manual", -- Default to manual at startup; Treesitter sets foldexpr per-buffer
 	foldlevel = 99,

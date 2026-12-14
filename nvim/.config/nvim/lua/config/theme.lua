@@ -39,33 +39,32 @@ local function apply_theme(colorscheme, lualine)
 	end
 
 	-- 2. Apply target colorscheme
+	local lualine_theme = lualine or "auto"
 	if colorscheme:sub(1, 10) == "catppuccin" then
 		local flavour = colorscheme:sub(12) -- mocha, macchiato, frappe, latte
 		if flavour == "" then
 			flavour = "mocha"
 		end
 
-		-- Set colors_name explicitly so Lualine knows what theme is running
-		vim.g.colors_name = colorscheme
+		-- Use :colorscheme so catppuccin loads its compiled cache, updates its internal flavour,
+		-- stays on rtp for lualine, and fires ColorScheme autocmds (raw dofile() left lualine on latte/white).
+		vim.cmd.colorscheme("catppuccin-" .. flavour)
 
-		-- Fast path: load compiled cache directly
-		local cache_path = vim.fn.stdpath("cache") .. "/catppuccin/" .. flavour
-		if vim.loop.fs_stat(cache_path) or vim.uv.fs_stat(cache_path) then
-			vim.g.catppuccin_flavour = flavour
-			dofile(cache_path)
+		-- Pass flavour explicitly so catppuccin.utils.lualine doesn't default to latte (white)
+		local cat_ok, cat_lualine = pcall(require, "catppuccin.utils.lualine")
+		if cat_ok then
+			lualine_theme = cat_lualine(flavour)
 		else
-			local ok, catppuccin = pcall(require, "catppuccin")
-			if ok then
-				catppuccin.load(flavour)
-			else
-				vim.cmd("colorscheme " .. colorscheme)
-			end
+			lualine_theme = "catppuccin-" .. flavour
 		end
 	elseif colorscheme == "gruvbox-light" then
-		vim.cmd("colorscheme gruvbox")
+		vim.cmd.colorscheme("gruvbox")
 	else
-		vim.cmd("colorscheme " .. colorscheme)
+		vim.cmd.colorscheme(colorscheme)
 	end
+
+	-- Save resolved theme so lualine's deferred VeryLazy setup uses the exact flavour
+	vim.g.lualine_theme = lualine_theme
 
 	-- 3. Highlight overrides
 	vim.api.nvim_set_hl(0, "CmpBorder", {
@@ -73,24 +72,14 @@ local function apply_theme(colorscheme, lualine)
 		bg = "NONE",
 	})
 
-	-- 4. Reload Lualine safely
-	local ok, lualine_mod = pcall(require, "lualine")
-	if ok then
-		local lualine_theme = lualine or "auto"
-
-		-- Catppuccin custom handler: fetch palette directly from catppuccin runtime
-		if colorscheme:sub(1, 10) == "catppuccin" then
-			local cat_ok, cat_lualine = pcall(require, "catppuccin.utils.lualine")
-			if cat_ok then
-				lualine_theme = cat_lualine()
-			else
-				lualine_theme = "auto"
-			end
-		end
-
-		lualine_mod.setup({
-			options = { theme = lualine_theme },
-		})
+	-- 4. Reload Lualine safely only if already loaded (don't trigger lazy-loading at startup)
+	local lualine_mod = package.loaded["lualine"]
+	if lualine_mod then
+		-- Merge into the existing lualine config so sections/separators are preserved
+		local cfg = lualine_mod.get_config()
+		cfg.options = cfg.options or {}
+		cfg.options.theme = lualine_theme
+		lualine_mod.setup(cfg)
 	end
 end
 

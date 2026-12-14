@@ -1,15 +1,12 @@
 -- lua/plugins/ui.lua
 return {
-	-- Active Colorscheme (Must load early)
+	-- Active Colorscheme (Must load early so catppuccin & its lualine themes are on rtp)
 	{
 		"catppuccin/nvim",
 		name = "catppuccin",
-		lazy = true,
+		lazy = false,
 		priority = 1000,
 		build = ":CatppuccinCompile",
-		opts = {
-			flavour = "mocha",
-		},
 		config = function()
 			require("plugins.config.colorscheme")
 		end,

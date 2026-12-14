@@ -54,18 +54,13 @@ vim.api.nvim_create_autocmd("LspAttach", {
 			vim.diagnostic.open_float,
 			vim.tbl_extend("force", opts, { desc = "LSP: Show diagnostics" })
 		)
-		vim.keymap.set(
-			"n",
-			"[d",
-			vim.diagnostic.goto_prev,
-			vim.tbl_extend("force", opts, { desc = "Diagnostic: Previous" })
-		)
-		vim.keymap.set(
-			"n",
-			"]d",
-			vim.diagnostic.goto_next,
-			vim.tbl_extend("force", opts, { desc = "Diagnostic: Next" })
-		)
+		-- vim.diagnostic.goto_prev/goto_next are deprecated in Nvim 0.10+; use jump()
+		vim.keymap.set("n", "[d", function()
+			vim.diagnostic.jump({ count = -1 })
+		end, vim.tbl_extend("force", opts, { desc = "Diagnostic: Previous" }))
+		vim.keymap.set("n", "]d", function()
+			vim.diagnostic.jump({ count = 1 })
+		end, vim.tbl_extend("force", opts, { desc = "Diagnostic: Next" }))
 		vim.keymap.set(
 			"n",
 			"<leader>lh",
@@ -136,13 +131,7 @@ local servers = {
 	},
 }
 
-if not is_termux then
-	table.insert(mason_ensure, "lua_ls")
-	table.insert(mason_ensure, "clangd")
-	table.insert(mason_ensure, "bashls")
-	table.insert(mason_ensure, "html")
-end
-
+-- Note: all Mason ensure_installed entries are added above before mason_lspconfig.setup()
 for server, config in pairs(servers) do
 	config.capabilities = vim.tbl_deep_extend("force", base_capabilities, config.capabilities or {})
 	vim.lsp.config(server, config)

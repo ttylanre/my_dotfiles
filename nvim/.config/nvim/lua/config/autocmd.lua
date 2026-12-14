@@ -127,16 +127,23 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 	end,
 })
 
--- Startup time tracking
-vim.api.nvim_create_autocmd("VimEnter", {
+-- Auto-save modified file buffers when leaving a buffer or losing focus.
+-- Kept out of lualine.lua so saving works independently of the statusline,
+-- and omits InsertLeave so pressing <Esc> doesn't trigger format-on-save mid-edit.
+vim.api.nvim_create_autocmd({ "FocusLost", "BufLeave" }, {
 	group = groups.general,
-	callback = function()
-		if vim.g.start_time then
-			local startuptime = vim.fn.reltimefloat(vim.fn.reltime(vim.g.start_time))
-			vim.g.startup_time_ms = string.format("%.2f ms", startuptime * 1000)
+	callback = function(args)
+		local b = vim.bo[args.buf]
+		if b.modified and b.buftype == "" and vim.api.nvim_buf_get_name(args.buf) ~= "" then
+			vim.api.nvim_buf_call(args.buf, function()
+				vim.cmd("silent! update")
+			end)
+			vim.api.nvim_exec_autocmds("User", { pattern = "AutoSave", modeline = false })
 		end
 	end,
 })
+
+-- Startup time tracking (handled in init.lua so both startup_time and startup_time_ms match)
 
 -- =========================
 -- Alpha Dashboard
@@ -212,14 +219,15 @@ end, {})
 
 -- Toggle diagnostics (silence noise instantly)
 vim.api.nvim_create_user_command("DiagToggle", function()
-	vim.g.disable_diagnostics = not vim.g.disable_diagnostics
+	-- vim.diagnostic.disable()/enable() with no args are deprecated in Nvim 0.10+
+	local enabled = not vim.diagnostic.is_enabled()
+	vim.g.disable_diagnostics = not enabled
+	vim.diagnostic.enable(enabled)
 
-	if vim.g.disable_diagnostics then
-		vim.diagnostic.disable()
-		vim.notify("Diagnostics: OFF", vim.log.levels.WARN)
-	else
-		vim.diagnostic.enable()
+	if enabled then
 		vim.notify("Diagnostics: ON", vim.log.levels.INFO)
+	else
+		vim.notify("Diagnostics: OFF", vim.log.levels.WARN)
 	end
 end, {})
 

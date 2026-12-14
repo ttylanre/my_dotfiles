@@ -8,15 +8,12 @@ return {
     event = { "BufReadPost", "BufNewFile" },
     cmd = { "TSUpdate", "TSInstall", "TSModuleInfo" },
     build = ":TSUpdate",
-    dependencies = {
-        "nvim-treesitter/nvim-treesitter-textobjects",
-    },
     config = function()
         require("plugins.config.treesitter")
-        require("plugins.config.treesitter-textobjects")
     end,
 },
 
+	-- Textobjects depends on nvim-treesitter (kept one-way to avoid circular dependency & double setup)
 	{
 		"nvim-treesitter/nvim-treesitter-textobjects",
 		event = { "BufReadPost", "BufNewFile" },

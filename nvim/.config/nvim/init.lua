@@ -121,9 +121,11 @@ end
 vim.api.nvim_create_autocmd("VimEnter", {
 	once = true,
 	callback = function()
-		local time = vim.fn.reltimestr(vim.fn.reltime(vim.g.start_time))
-		vim.g.startup_time = time
-		-- Uncomment to print startup time without triggering nvim-notify:
-		print("Neovim startup time: " .. time .. "ms")
+		-- reltimefloat returns seconds; convert to milliseconds to match the "ms" label
+		local elapsed_ms = vim.fn.reltimefloat(vim.fn.reltime(vim.g.start_time)) * 1000
+		local formatted = string.format("%.2f ms", elapsed_ms)
+		vim.g.startup_time = formatted
+		vim.g.startup_time_ms = formatted
+		print("Neovim startup time: " .. formatted)
 	end,
 })

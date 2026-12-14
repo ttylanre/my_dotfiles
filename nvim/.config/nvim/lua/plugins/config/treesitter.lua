@@ -51,9 +51,11 @@ vim.api.nvim_create_autocmd("FileType", {
 			end
 		end
 
-		-- Enable treesitter folding natively
-		local win = vim.api.nvim_get_current_win()
-		vim.wo[win].foldmethod = "expr"
-		vim.wo[win].foldexpr = "v:lua.vim.treesitter.foldexpr()"
+		-- Enable treesitter highlighting & folding natively (main branch no longer auto-starts highlighting)
+		pcall(vim.treesitter.start, args.buf)
+		for _, win in ipairs(vim.fn.win_findbuf(args.buf)) do
+			vim.wo[win].foldmethod = "expr"
+			vim.wo[win].foldexpr = "v:lua.vim.treesitter.foldexpr()"
+		end
 	end,
 })

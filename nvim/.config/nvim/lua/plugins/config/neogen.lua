@@ -1,7 +1,8 @@
 require("neogen").setup({
 	enabled = true,
 	input_after_comment = true,
-	snippet_engine = "luasnip",
+	-- Use Neovim's built-in vim.snippet engine (no LuaSnip installed; pairs with blink.cmp)
+	snippet_engine = "nvim",
 	languages = {
 		javascript = {
 			templates = {

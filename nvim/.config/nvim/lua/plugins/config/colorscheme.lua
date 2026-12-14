@@ -84,5 +84,7 @@ require("catppuccin").setup({
 	},
 })
 
--- Sets the active colorscheme and uses the compiled cache directly
-vim.cmd.colorscheme("catppuccin-mocha")
+-- Only apply fallback colorscheme if theme.lua hasn't set one yet (avoids overriding saved_theme on first load)
+if not vim.g.colors_name then
+	vim.cmd.colorscheme("catppuccin-mocha")
+end

@@ -10,31 +10,25 @@ local function refresh()
 	end)
 end
 
--- Auto-save state lives in an upvalue, not _G
+-- Auto-save indicator listens for the User AutoSave event fired by lua/config/autocmd.lua
 local autosave_status = ""
 local autosave_token = 0
 
-local save_group = api.nvim_create_augroup("LualineAutoSave", { clear = true })
-api.nvim_create_autocmd({ "FocusLost", "BufLeave", "InsertLeave" }, {
-	group = save_group,
-	callback = function(args)
-		local b = vim.bo[args.buf]
-		if b.modified and b.buftype == "" and api.nvim_buf_get_name(args.buf) ~= "" then
-			api.nvim_buf_call(args.buf, function()
-				vim.cmd("silent! update")
-			end)
-			autosave_status = "󰄬 SAVED"
-			autosave_token = autosave_token + 1
-			local my_token = autosave_token
-			refresh()
-			vim.defer_fn(function()
-				-- Only clear if no newer save happened meanwhile
-				if my_token == autosave_token then
-					autosave_status = ""
-					refresh()
-				end
-			end, 800)
-		end
+api.nvim_create_autocmd("User", {
+	group = api.nvim_create_augroup("LualineAutoSave", { clear = true }),
+	pattern = "AutoSave",
+	callback = function()
+		autosave_status = "󰄬 SAVED"
+		autosave_token = autosave_token + 1
+		local my_token = autosave_token
+		refresh()
+		vim.defer_fn(function()
+			-- Only clear if no newer save happened meanwhile
+			if my_token == autosave_token then
+				autosave_status = ""
+				refresh()
+			end
+		end, 800)
 	end,
 })
 
@@ -73,7 +67,7 @@ api.nvim_create_autocmd({ "RecordingEnter", "RecordingLeave" }, {
 require("lualine").setup({
 	options = {
 		icons_enabled = true,
-		-- theme = "auto", -- Uses compiled highlights if Catppuccin compile is enabled
+		theme = vim.g.lualine_theme or "auto", -- Resolved by theme.lua so Catppuccin flavour matches
 		component_separators = { left = "\u{e0b5}", right = "\u{e0b7}" },
 		section_separators = { left = "\u{e0b4}", right = "\u{e0b6}" },
 		disabled_filetypes = {
