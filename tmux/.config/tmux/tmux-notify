@@ -1,0 +1,55 @@
+#!/bin/sh
+# usage: tmux-notify <bell|silence> <window_id>
+kind=$1 wid=$2
+
+# Name goes last so a "|" in a window name can't break the split
+info=$(tmux display -p -t "$wid" \
+	'#{session_name}|#{window_index}|#{window_active}|#{pane_current_command}|#{window_name}') || exit 0
+IFS='|' read -r sess idx active cmd name <<EOF
+$info
+EOF
+
+# Skip if you're already looking at it: window is active AND the terminal has focus
+if [ "$active" = 1 ] && tmux list-clients -t "$sess" -F '#{client_flags}' | grep -q focused; then
+	exit 0
+fi
+
+# Debounce: at most one notification per window every 5 seconds
+stamp="${XDG_RUNTIME_DIR:-/tmp}/tmux-notify-${wid#@}"
+now=$(date +%s)
+last=$(cat "$stamp" 2>/dev/null || echo 0)
+[ $((now - last)) -lt 5 ] && exit 0
+echo "$now" >"$stamp"
+
+# Context: last non-empty line on screen, trimmed
+# Notification icon: freedesktop theme names, so it follows your icon theme
+case $kind in
+silence)
+	icon="appointment-soon"
+	glyph="󰒲"
+	title="tmux: $name went quiet"
+	urgency=low
+	;;
+*)
+	icon="dialog-information"
+	glyph="󰂞"
+	title="tmux: $name needs you"
+	urgency=normal
+	;;
+esac
+
+# Glyph per running command, shown in front of the body line
+case $cmd in
+nvim | vim) cglyph="" ;;
+git | lazygit) cglyph="󰊢" ;;
+ssh | mosh) cglyph="󰣀" ;;
+docker | podman) cglyph="󰡨" ;;
+cargo | make | npm | pnpm | go) cglyph="" ;;
+*) cglyph="" ;;
+esac
+
+notify-send -a tmux -u "$urgency" -i "$icon" \
+	-h "string:x-canonical-private-synchronous:tmux-$wid" \
+	-h "string:x-dunst-stack-tag:tmux-$wid" \
+	"$glyph  $title" "$cglyph  $sess:$idx ($cmd)
+$tail"
