@@ -369,11 +369,11 @@ fi
 # alias y='yazi'
 
 # --- Open files with the desktop default --------------------
-if has termux-open; then
-    alias open='termux-open'
-elif has xdg-open; then
-    alias open='xdg-open'
-fi
+# if has termux-open; then
+#     alias open='termux-open'
+# elif has xdg-open; then
+#     alias open='xdg-open'
+# fi
 
 # --- Listing (eza) ------------------------------------------
 if has eza; then
@@ -538,6 +538,37 @@ mvg() {
 
 # mkdirg DIR — create DIR (with parents) and cd into it
 mkdirg() { mkdir -p -- "$1" && cd -- "$1"; }
+
+# open [targets...] — cross-platform opener (Termux, Wayland/X11 GUI, TTY fallback)
+#   - Defaults to `.` when called with no arguments
+#   - Accepts multiple files/URLs and backgrounds GUI apps silently via xdg-open
+#   - Falls back to yazi (dirs) or $EDITOR (files) in headless TTY/SSH sessions
+open() {
+    if (( $# == 0 )); then
+        set -- .
+    fi
+
+    local target
+    for target in "$@"; do
+        if (( IS_TERMUX )) && has termux-open; then
+            termux-open "$target"
+        elif [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && has xdg-open; then
+            nohup xdg-open "$target" >/dev/null 2>&1 &!
+        elif [[ -d "$target" ]]; then
+            if has yazi; then
+                yazi "$target"
+            else
+                ls -la "$target"
+            fi
+        elif [[ -f "$target" ]]; then
+            ${EDITOR:-nvim} "$target"
+        else
+            print -u2 "open: cannot open '$target' (no GUI display or handler)"
+            return 1
+        fi
+    done
+}
+
 
 # y — change the current working directory when exiting Yazi
 function y() {
