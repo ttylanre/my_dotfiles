@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# -----------------------------------------------------------------------------
+# foot-jq-last (pretty-print last command output as JSON in a popup viewer)
+# -----------------------------------------------------------------------------
+# INPUT: stdin (pipe-command-output from foot)
+# BEHAVIOR:
+#   - Tries to parse JSON (also works for JSON-lines via slurp fallback)
+#   - Pretty-prints into a temp file
+#   - Opens in Neovim popup (read-only-ish pager mode)
+#
+# TEMP-FILE LIFETIME NOTE
+#   footclient waits by default (unless -N/--no-wait is used), so this script
+#   can safely clean up the temp file after footclient exits.
+# -----------------------------------------------------------------------------
+set -euo pipefail
+
+tmp="$(mktemp "${TMPDIR:-/tmp}/foot-json.XXXXXX").json"
+trap 'rm -f -- "$tmp"' EXIT
+
+# Read stdin once into a buffer so we can retry with -s (slurp) if needed.
+input="$(mktemp "${TMPDIR:-/tmp}/foot-json-in.XXXXXX}")"
+trap 'rm -f -- "$tmp" "$input"' EXIT
+cat > "$input"
+
+if [ ! -s "$input" ]; then
+  notify-send "foot-jq" "No command output captured"
+  exit 0
+fi
+
+if jq '.' "$input" > "$tmp" 2>/dev/null; then
+  :
+elif jq -s '.' "$input" > "$tmp" 2>/dev/null; then
+  :
+else
+  notify-send "foot-jq" "Last command output is not valid JSON"
+  exit 1
+fi
+
+footclient --app-id=foot-popup /usr/bin/nvim \
+  -c 'setlocal filetype=json signcolumn=no showtabline=0 laststatus=0 nonumber norelativenumber nolist nospell nomodified' \
+  -c 'nnoremap <silent> q :qa!<CR>' \
+  "$tmp"

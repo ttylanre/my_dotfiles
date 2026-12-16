@@ -1,13 +1,49 @@
 #!/usr/bin/env bash
-# Read stdin (scrollback or command output) and view it in nvim in a new footclient window.
-f=$(mktemp) || exit 1
-trap 'rm -f "$f"' EXIT
-cat - >"$f"
+# -----------------------------------------------------------------------------
+# foot-nvim-pager
+# -----------------------------------------------------------------------------
+# WHAT THIS DOES
+#   Reads stdin (scrollback or command output piped by foot) into a temp file,
+#   then opens that file in Neovim inside a NEW footclient window.
+#
+# WHY THIS EXISTS
+#   foot can "pipe" text to a command. This script turns that into a fast,
+#   searchable, editable pager using your real Neovim.
+#
+# IMPORTANT FOOT GOTCHA (temp-file lifetime)
+#   This script writes stdin to a temp file, then asks footclient to open nvim.
+#   We MUST NOT delete the temp file until the viewer is done with it.
+#
+#   Good news: footclient waits by default (unless you pass -N/--no-wait).
+#   So we keep this script in the foreground and clean up on EXIT after
+#   footclient returns.
 
+#
+# TUNING TIPS
+#   - Change --app-id to control window rules in your compositor (Niri, etc.).
+#   - Change /usr/bin/nvim options below to taste (line numbers, wrap, etc.).
+#   - If you prefer less, see the JSON viewer binding in foot.ini.
+# -----------------------------------------------------------------------------
+
+set -euo pipefail
+
+tmp="$(mktemp "${TMPDIR:-/tmp}/foot-pager.XXXXXX")"
+
+# Always clean up the temp file, even if nvim/footclient fails.
+cleanup() {
+  rm -f -- "$tmp"
+}
+trap cleanup EXIT
+
+# Read all piped stdin into the temp file.
+cat >"$tmp"
+
+# Open in a popup-like foot window. footclient waits by default (no -N),
 footclient --app-id=foot-popup /usr/bin/nvim \
-	--cmd 'set eventignore=filetype' \
-	-c 'set signcolumn=no showtabline=0 laststatus=0 nomodified nolist' \
-	-c 'nnoremap q ZQ' \
-	-c 'call nvim_open_term(0, {})' \
-	-c 'normal G' \
-	"$f"
+  --cmd 'set eventignore=filetype' \
+  -c 'setlocal signcolumn=no showtabline=0 laststatus=0 nonumber norelativenumber nolist nospell nomodified' \
+  -c 'nnoremap <silent> q :qa!<CR>' \
+  -c 'nnoremap <silent> <Esc> :qa!<CR>' \
+  -c 'call nvim_open_term(0, {})' \
+  -c 'normal! G' \
+  "$tmp"

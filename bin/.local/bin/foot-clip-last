@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# -----------------------------------------------------------------------------
+# foot-clip-last (copy last command output to clipboard, nicely cleaned)
+# -----------------------------------------------------------------------------
+# INPUT: stdin (pipe-command-output from foot)
+# OUTPUT: wl-copy + notification
+# -----------------------------------------------------------------------------
+set -euo pipefail
+tmp="$(mktemp "${TMPDIR:-/tmp}/foot-lastcmd.XXXXXX")"
+trap 'rm -f -- "$tmp"' EXIT
+sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' > "$tmp"
+if [ ! -s "$tmp" ]; then
+  notify-send "foot" "No command output captured"
+  exit 0
+fi
+wl-copy < "$tmp"
+lines=$(wc -l < "$tmp" | tr -d ' ')
+notify-send "foot" "Copied last command output ($lines lines)"

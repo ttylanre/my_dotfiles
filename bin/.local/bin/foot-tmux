@@ -1,36 +1,66 @@
-
 #!/bin/sh
-# ~/.local/bin/foot-tmux
-# Fuzzy-pick any active tmux session:window.pane and focus its Niri window (or attach in a new footclient)
+# -----------------------------------------------------------------------------
+# foot-tmux (the "teleport to any tmux pane" picker)
+# -----------------------------------------------------------------------------
+# WHAT THIS DOES
+#   1. Lists every tmux pane across every session.
+#   2. Lets you fuzzy-pick one with fuzzel.
+#   3. Switches tmux to that exact pane/window.
+#   4. Focuses the Niri window that is attached to that tmux session.
+#   5. If the session is detached (no client/window), opens a new footclient
+#      attached to that session.
+#
+# WHY THIS IS COOL
+#   You can jump to a running build, editor, ssh session, etc. from anywhere.
+#
+# DEPENDENCIES
+#   tmux, fuzzel, footclient
+#   Optional but recommended: niri + jq (for focusing the existing window)
+#
+# NOTES / TUNING
+#   - The selection format uses a TAB between the target and the preview text.
+#     Keep that TAB intact if you edit the format.
+#   - The leading "=" in tmux targets forces exact matching.
+#   - If you don't use Niri, this still switches tmux and can attach a client.
+# -----------------------------------------------------------------------------
+
+set -eu
 
 if ! command -v tmux >/dev/null 2>&1; then
   notify-send "foot-tmux" "tmux is not installed"
   exit 1
 fi
 
-# List all panes formatted as: session:window.pane | window_name | current_command | path
+if ! command -v fuzzel >/dev/null 2>&1; then
+  notify-send "foot-tmux" "fuzzel is not installed"
+  exit 1
+fi
+
+# List all panes as "<target><TAB><metadata>"
+# Target is stable and parseable; metadata is for humans.
 selection=$(
-  tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index}  [#{window_name}]  #{pane_current_command}  (#{b:pane_current_path})' 2>/dev/null \
-    | fuzzel --dmenu --prompt 'tmux> ' --width 65
+  tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index}	[#{window_name}] #{pane_current_command}  (#{b:pane_current_path}) #{?pane_active,*,}' 2>/dev/null \
+    | fuzzel --dmenu --prompt 'tmux> ' --width 70 --lines 20
 )
 
-[ -z "$selection" ] && exit 0
+# User cancelled fuzzel.
+[ -n "${selection:-}" ] || exit 0
 
-target="${selection%% *}"
-sess="${target%%:*}"
-win_pane="${target#*:}"
-win="${win_pane%%.*}"
+target="${selection%%	*}"      # session:window.pane
+sess="${target%%:*}"                 # session
+win_pane="${target#*:}"              # window.pane
+win="${win_pane%%.*}"                # window
 
-# Switch tmux to that exact window and pane
-tmux select-window -t "${sess}:${win}" 2>/dev/null
-tmux select-pane -t "$target" 2>/dev/null
+# Jump tmux itself to the chosen pane (exact target match with "=").
+tmux select-window -t "=${sess}:${win}" 2>/dev/null || true
+tmux select-pane   -t "=${target}"     2>/dev/null || true
 
-# Find a Niri window hosting a client attached to this session
+# Walk up the process tree from a PID until we find a Niri window owning it.
 find_niri_win_for_pid() {
   p="$1"
   while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
     wid=$(niri msg -j windows 2>/dev/null | jq -r --argjson pid "$p" '.[] | select(.pid == $pid) | .id' | head -n 1)
-    if [ -n "$wid" ]; then
+    if [ -n "${wid:-}" ] && [ "$wid" != "null" ]; then
       printf '%s' "$wid"
       return 0
     fi
@@ -41,15 +71,17 @@ find_niri_win_for_pid() {
 
 win_id=""
 if command -v niri >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-  for cpid in $(tmux list-clients -t "$sess" -F '#{client_pid}' 2>/dev/null); do
-    win_id=$(find_niri_win_for_pid "$cpid")
+  # Find a client attached to the target session, then map that client PID to a Niri window.
+  for cpid in $(tmux list-clients -t "=${sess}" -F '#{client_pid}' 2>/dev/null); do
+    win_id=$(find_niri_win_for_pid "$cpid" || true)
     [ -n "$win_id" ] && break
   done
 fi
 
 if [ -n "$win_id" ]; then
-  niri msg action focus-window --id "$win_id" >/dev/null 2>&1
+  # Focus the existing terminal window that already shows this tmux session.
+  niri msg action focus-window --id "$win_id" >/dev/null 2>&1 || true
 else
-  # Session is detached: open a new footclient attached to it
-  footclient tmux attach-session -t "$sess" >/dev/null 2>&1 &
+  # No visible attached client found: attach in a fresh foot window.
+  footclient --app-id=foot tmux attach-session -t "=${sess}" >/dev/null 2>&1 &
 fi

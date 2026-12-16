@@ -16,7 +16,8 @@
  LAYOUTS                        TOOLS
  Space     next layout          w         git worktrees (exits)
  =         even out             g         checkout branch (exits)
- F1        even-horizontal      [         copy mode (exits)
- F2        even-vertical        d         detach
- F3        main-vertical        ?         this help
- F4        tiled                q / Esc   leave mode
+ F1        even-horizontal      f         tmux-sessionizer (exits)
+ F2        even-vertical        [         copy mode (exits)
+ F3        main-vertical        d         detach
+ F4        tiled                ?         this help
+                                q / Esc   leave mode

@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
+# tmux-worktree [-p|--pick] [extra_root ...]
+# Create, open, or remove a git worktree and its tmux session.
+# Inside a repo (or one of its worktrees) it acts on that repo directly;
+# use -p to force the project picker.
 set -euo pipefail
 
-# Add more root directories here (or pass extra paths as CLI arguments)
-PROJECT_DIRS=(
-	"$HOME/Projects"
-	# "$HOME/Work"
-	# "$HOME/dotfiles"
-)
+# shellcheck source=/dev/null
+source "${XDG_CONFIG_HOME:-$HOME/.config}/tmux/lib.sh"
 
-if [ "$#" -gt 0 ]; then
-	PROJECT_DIRS+=("$@")
-fi
+force_pick=0
+for arg in "$@"; do
+	case $arg in
+	-p | --pick) force_pick=1 ;;
+	*) PROJECT_DIRS+=("$arg") ;;
+	esac
+done
 
 die() {
 	echo "$1" >&2
@@ -18,92 +22,77 @@ die() {
 	exit 1
 }
 
-sanitize() {
-	printf '%s' "$1" | tr './()' '___-' | tr -cd '[:alnum:]_-'
+# Main repo root for the current directory (works from inside a linked worktree).
+current_repo_root() {
+	local common
+	common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+	[[ ${common##*/} == .git ]] || return 1
+	printf '%s' "${common%/.git}"
 }
 
-session_name_for() {
-	local proj="$1"
-	local br="$2"
-	printf '%s(%s)' "$(sanitize "$proj")" "$(sanitize "$br")"
-}
-
+# Path of the worktree that has <branch> checked out, if any.
 find_worktree_for_branch() {
-	local br="$1"
-	git worktree list --porcelain | awk -v b="refs/heads/$br" '
-    /^worktree / { path = substr($0, 10) }
-    $0 == "branch " b { print path; exit }
-  '
+	worktrees_of "$project_dir" | awk -F'\t' -v b="$1" '$1 == b { print $2; exit }'
+}
+
+# Prefer origin's default branch as the base for new branches.
+default_base() {
+	local ref
+	if ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then
+		printf '%s' "$ref"
+	else
+		printf 'HEAD'
+	fi
 }
 
 remove_worktree_flow() {
-	local proj_dir="$1"
-	local proj_name="$2"
+	local entries picked _display target_branch target_path
+	local real_cwd real_target ans sess
 
-	# Skip the first worktree entry (the main repository checkout)
-	mapfile -t wt_entries < <(
-		git worktree list --porcelain | awk '
-      /^worktree / { path = substr($0, 10); branch = "(detached)" }
-      /^branch /   { branch = substr($0, 8); sub(/^refs\/heads\//, "", branch) }
-      /^$/ {
-        if (path != "") printf "%s\t%s\n", branch, path
-        path = ""; branch = ""
-      }
-      END {
-        if (path != "") printf "%s\t%s\n", branch, path
-      }
-    ' | tail -n +2
-	)
+	# Skip the first entry: the main checkout
+	mapfile -t entries < <(worktrees_of "$project_dir" | tail -n +2)
+	((${#entries[@]})) || die "No linked worktrees to remove in $project_name."
 
-	if [ "${#wt_entries[@]}" -eq 0 ]; then
-		die "No linked worktrees to remove in $proj_name."
+	# Raw branch + path ride along as hidden tab fields so spaces survive
+	picked=$(
+		printf '%s\n' "${entries[@]}" |
+			awk -F'\t' '{ printf "%-28s %s\t%s\t%s\n", $1, $2, $1, $2 }' |
+			fzf --height 100% --delimiter=$'\t' --with-nth=1 --prompt='Remove worktree> '
+	) || exit 0
+	[[ -n $picked ]] || exit 0
+	IFS=$'\t' read -r _display target_branch target_path <<<"$picked"
+
+	# Don't remove the directory we're standing in
+	if [[ -d $target_path ]]; then
+		real_cwd="$(pwd -P)/"
+		real_target="$(cd "$target_path" && pwd -P)/"
+		if [[ $real_cwd == "$real_target"* ]]; then
+			cd "$project_dir"
+		fi
 	fi
 
-	local picked
-	picked="$(
-		printf '%s\n' "${wt_entries[@]}" |
-			awk -F'\t' '{ printf "%-28s %s\n", $1, $2 }' |
-			fzf --height 100% --prompt="Remove worktree> "
-	)"
-	[ -z "$picked" ] && exit 0
-
-	local target_branch target_path
-	target_branch="$(printf '%s' "$picked" | awk '{print $1}')"
-	target_path="$(printf '%s' "$picked" | awk '{$1=""; sub(/^ +/, ""); print}')"
-
-	local real_cwd real_target
-	real_cwd="$(pwd -P)/"
-	real_target="$(cd "$target_path" && pwd -P)/"
-	if [[ "$real_cwd" == "$real_target"* ]]; then
-		cd "$proj_dir"
-	fi
-
-	if ! git worktree remove "$target_path" 2>/dev/null; then
-		read -r -p "Worktree has dirty/untracked files. Force remove? [y/N]: " force_ans
-		if [[ "$force_ans" =~ ^[Yy]$ ]]; then
+	if ! git worktree remove "$target_path"; then
+		read -r -p "Removal failed (reason above). Force remove? [y/N]: " ans
+		if [[ $ans =~ ^[Yy]$ ]]; then
 			git worktree remove --force "$target_path"
 		else
 			die "Cancelled removal of $target_path"
 		fi
 	fi
-
 	git worktree prune
 
-	# Kill matching Tmux session if one exists
-	if [ "$target_branch" != "(detached)" ]; then
-		local target_sess
-		target_sess="$(session_name_for "$proj_name" "$target_branch")"
-		if tmux has-session -t "=${target_sess}" 2>/dev/null; then
-			tmux kill-session -t "=${target_sess}"
+	if [[ $target_branch != "(detached)" ]]; then
+		sess=$(session_name_for "$project_name" "$target_branch")
+		if tmux has-session -t "=$sess" 2>/dev/null; then
+			tmux kill-session -t "=$sess"
 		fi
 
-		# Prompt to delete the local branch now that no worktree holds it checked out
 		if git show-ref --verify --quiet "refs/heads/$target_branch"; then
-			read -r -p "Delete local branch '$target_branch'? [y/N]: " del_ans
-			if [[ "$del_ans" =~ ^[Yy]$ ]]; then
+			read -r -p "Delete local branch '$target_branch'? [y/N]: " ans
+			if [[ $ans =~ ^[Yy]$ ]]; then
 				if ! git branch -d "$target_branch" 2>/dev/null; then
-					read -r -p "Branch '$target_branch' is not merged. Force delete (-D)? [y/N]: " force_del_ans
-					if [[ "$force_del_ans" =~ ^[Yy]$ ]]; then
+					read -r -p "'$target_branch' is not merged. Force delete (-D)? [y/N]: " ans
+					if [[ $ans =~ ^[Yy]$ ]]; then
 						git branch -D "$target_branch"
 					else
 						echo "Kept branch: $target_branch"
@@ -114,89 +103,81 @@ remove_worktree_flow() {
 	fi
 
 	echo "Removed worktree: $target_path"
+	sleep 1
 	exit 0
 }
 
-# Gather project directories across all configured roots
-candidate_dirs=()
-for root in "${PROJECT_DIRS[@]}"; do
-	[ -d "$root" ] || continue
-	while IFS= read -r d; do
-		candidate_dirs+=("$d")
-	done < <(find "$root" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort)
-done
-
-[ "${#candidate_dirs[@]}" -eq 0 ] && die "No project directories found."
-
-project_dir="$(
-	printf '%s\n' "${candidate_dirs[@]}" |
-		fzf --height 100% --prompt="Project> "
-)"
-[ -z "$project_dir" ] && exit 0
-
-project_name="$(basename "$project_dir")"
-cd "$project_dir"
-
-if [ ! -d .git ] && [ ! -f .git ]; then
-	die "Not a git repo: $project_dir"
+# --- Pick the project -------------------------------------------------
+project_dir=""
+if ((! force_pick)); then
+	project_dir=$(current_repo_root) || project_dir=""
 fi
 
+if [[ -z $project_dir ]]; then
+	repos=()
+	while IFS= read -r d; do
+		if [[ -e $d/.git ]]; then
+			repos+=("$d")
+		fi
+	done < <(list_projects)
+	((${#repos[@]})) || die "No git projects found."
+
+	project_dir=$(printf '%s\n' "${repos[@]}" | fzf --height 100% --prompt='Project> ') || exit 0
+	[[ -n $project_dir ]] || exit 0
+fi
+
+project_name=${project_dir##*/}
+cd "$project_dir"
 git worktree prune 2>/dev/null || true
 
-branches="$(git for-each-ref --format='%(refname:short)' refs/heads/ | sort -u)"
+# --- Pick the branch --------------------------------------------------
+branches=$(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/heads/)
 menu_items="[new branch]"$'\n'"[remove worktree]"
-if [ -n "$branches" ]; then
+if [[ -n $branches ]]; then
 	menu_items="${branches}"$'\n'"${menu_items}"
 fi
 
-selection="$(printf '%s\n' "$menu_items" | fzf --height 100% --prompt="Branch> ")"
-[ -z "$selection" ] && exit 0
+selection=$(printf '%s\n' "$menu_items" | fzf --height 100% --prompt='Branch> ') || exit 0
+[[ -n $selection ]] || exit 0
 
-if [ "$selection" = "[remove worktree]" ]; then
-	remove_worktree_flow "$project_dir" "$project_name"
+if [[ $selection == "[remove worktree]" ]]; then
+	remove_worktree_flow
 fi
 
-if [ "$selection" = "[new branch]" ]; then
+base=""
+if [[ $selection == "[new branch]" ]]; then
 	read -r -p "New branch name: " branch
-	[ -z "$branch" ] && exit 0
+	[[ -n $branch ]] || exit 0
 	git check-ref-format --allow-onelevel "$branch" >/dev/null 2>&1 || die "Invalid branch name: $branch"
-	is_new=true
+	base=$(default_base)
+	read -r -p "Base [$base]: " reply
+	base=${reply:-$base}
 else
-	branch="$selection"
-	is_new=false
+	branch=$selection
 fi
 
-wt_root="$project_dir/.worktrees"
-if [ -e .gitignore ]; then
-	grep -qxF '.worktrees/' .gitignore || printf '\n.worktrees/\n' >>.gitignore
-else
-	printf '.worktrees/\n' >.gitignore
-fi
+# --- Make sure .worktrees/ is ignored without touching tracked files ---
+excl=$(git rev-parse --path-format=absolute --git-path info/exclude)
+mkdir -p "${excl%/*}"
+grep -qxF '.worktrees/' "$excl" 2>/dev/null || printf '.worktrees/\n' >>"$excl"
 
-wt_path="$wt_root/$branch"
-existing_path="$(find_worktree_for_branch "$branch")"
+# --- Create or reuse the worktree ------------------------------------
+wt_path="$project_dir/.worktrees/$branch"
+existing_path=$(find_worktree_for_branch "$branch")
 
-if [ -n "$existing_path" ]; then
-	wt_path="$existing_path"
-elif [ -e "$wt_path" ]; then
-	die "Path exists but isn'\''t a registered worktree: $wt_path"
+if [[ -n $existing_path ]]; then
+	wt_path=$existing_path
+elif [[ -e $wt_path ]]; then
+	die "Path exists but isn't a registered worktree: $wt_path"
 else
-	mkdir -p "$(dirname "$wt_path")"
-	if [ "$is_new" = true ]; then
-		git worktree add -b "$branch" "$wt_path"
+	mkdir -p "${wt_path%/*}"
+	if [[ -n $base ]]; then
+		git worktree add --no-track -b "$branch" "$wt_path" "$base"
 	else
 		git worktree add "$wt_path" "$branch"
 	fi
 fi
 
-sess_name="$(session_name_for "$project_name" "$branch")"
-
-if ! tmux has-session -t "=${sess_name}" 2>/dev/null; then
-	tmux new-session -d -s "$sess_name" -c "$wt_path"
-fi
-
-if [ -z "${TMUX:-}" ]; then
-	tmux attach -t "=${sess_name}"
-else
-	tmux switch-client -t "=${sess_name}"
-fi
+sess=$(session_name_for "$project_name" "$branch")
+ensure_session "$sess" "$wt_path"
+go_to "$sess"

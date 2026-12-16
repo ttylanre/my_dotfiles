@@ -1012,23 +1012,41 @@ clip() {
 zmodload zsh/datetime            # provides $EPOCHSECONDS
 autoload -Uz add-zsh-hook        # add hooks without clobbering other tools' precmd/preexec
 
+# --- Exit status capture (must run FIRST in precmd) ---------
+# Other precmd hooks overwrite $?, so grab it once here and let the rest read
+# $_last_rc. It returns the original status so hooks after it (starship, etc.)
+# still see the real $?.
+typeset -gi _last_rc=0
+_capture_rc() { _last_rc=$?; return $_last_rc }
+add-zsh-hook precmd _capture_rc
+
 # --- Terminal bell after long-running commands --------------
 typeset -gi LONG_CMD_THRESHOLD=10                                   # seconds
 typeset -ga LONG_CMD_IGNORE=(nvim vim vi v yazi y lazygit lg htop btop tmux ssh less man bat fzf fastfetch)
 typeset -gi _cmd_start=0
 typeset -g  _cmd_name=""
+typeset -g  _cmd_line=""
 
 _cmd_timer_preexec() {
     _cmd_start=$EPOCHSECONDS
     _cmd_name=${${(z)1}[1]}      # first word of the command line
+    # Space-prefixed commands are "private" (HIST_IGNORE_SPACE): keep them out of notifications
+    if [[ $1 == ' '* ]]; then
+        _cmd_line="(private)"
+    else
+        _cmd_line=${1//$'\n'/ }
+    fi
 }
 
 _cmd_timer_precmd() {
+    local rc=$_last_rc
     (( _cmd_start )) || return
     local elapsed=$(( EPOCHSECONDS - _cmd_start ))
     _cmd_start=0
     (( elapsed > LONG_CMD_THRESHOLD )) || return
     (( ${LONG_CMD_IGNORE[(Ie)$_cmd_name]} )) && return              # skip interactive programs
+    # Hand tmux-notify exact data: exit status | seconds | command line
+    [[ -n $TMUX ]] && tmux set -wq -t "$TMUX_PANE" @last_cmd "$rc|$elapsed|${_cmd_line[1,60]}"
     print -n '\a'
 }
 
@@ -1036,21 +1054,37 @@ add-zsh-hook preexec _cmd_timer_preexec
 add-zsh-hook precmd  _cmd_timer_precmd
 
 # --- Semantic prompt markers for foot (OSC 133) -------------
-# A = prompt start (prompt-prev/next), C = command output start, D = command finished
+# A = prompt start (prompt-prev/next), C = command output start, D;N = command finished with status N
 _osc133_preexec() { print -n '\e]133;C\e\\' }
-_osc133_precmd()  { print -n '\e]133;D\e\\\e]133;A\e\\' }
+_osc133_precmd()  { printf '\e]133;D;%d\e\\\e]133;A\e\\' $_last_rc }
 
 add-zsh-hook preexec _osc133_preexec
 add-zsh-hook precmd  _osc133_precmd
+
+# --- Pane title shows the running command -------------------
+# Border format hides the title when it equals the hostname (or is empty),
+# so plain shells show only "zsh" and running commands show "zsh · cmd args".
+# (V) makes control characters printable so they can't reach the terminal.
+_title_preexec() {
+    [[ $1 == ' '* ]] && return                                      # don't show private commands
+    print -rn -- $'\e]2;'"${(V)1[1,40]}"$'\e\\'
+}
+_title_precmd() { print -n '\e]2;\e\\' }                            # empty title -> hidden
+add-zsh-hook preexec _title_preexec
+add-zsh-hook precmd  _title_precmd
 
 # --- Report working directory to foot (OSC 7) ---------------
 # Lets spawn-terminal (Ctrl+Shift+i) open new windows in the current directory.
 # Path is percent-encoded; skipped inside subshells.
 osc7-pwd() {
-    emulate -L zsh               # also sets localoptions for us
+    emulate -L zsh
     setopt extendedglob
     local LC_ALL=C
-    printf '\e]7;file://%s%s\e\\' $HOST ${PWD//(#m)([^@-Za-z&-;_~])/%${(l:2::0:)$(([##16]#MATCH))}}
+    local uri="file://$HOST${PWD//(#m)([^@-Za-z&-;_~])/%${(l:2::0:)$(([##16]#MATCH))}}"
+    printf '\e]7;%s\e\\' "$uri"
+    if [[ -n $TMUX ]]; then
+        printf '\ePtmux;\e\e]7;%s\e\e\\\e\\' "$uri"
+    fi
 }
 
 chpwd-osc7-pwd() {
@@ -1059,6 +1093,10 @@ chpwd-osc7-pwd() {
 
 add-zsh-hook chpwd chpwd-osc7-pwd
 osc7-pwd                         # report the starting directory too (chpwd only fires on cd)
+
+# --- Hook ordering ------------------------------------------
+# Force the status capture to the front, ahead of starship and everything else.
+precmd_functions=(_capture_rc ${precmd_functions:#_capture_rc})
 
 # --- Sync Wayland/niri variables into tmux panes ------------
 # (tmux show-environment accepts ONE variable per call, so loop)
@@ -1078,7 +1116,8 @@ fi
 [[ -r ~/.zshrc.local ]] && source ~/.zshrc.local
 
 # Startup banner — skip with:  NO_BANNER=1 zsh
-if [[ -o interactive && -z ${NO_BANNER:-} ]]; then
+# Shows when you open a fresh terminal. Since t attaches to main, you see it once per terminal window and not once per pane.
+if [[ -o interactive && -z ${NO_BANNER:-} && -z $TMUX ]]; then
     if (( IS_TERMUX )) && has ff; then
         # ff                       # custom Termux fetch script
     elif has fastfetch; then
@@ -1088,3 +1127,10 @@ fi
 
 # Old Powerlevel10k / pywal / pulseaudio snippets were removed (unused).
 # Re-add pywal with:  (cat ~/.cache/wal/sequences &)
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/lanre/.local/bin:$PATH"
+
+# opencode
+export PATH=/home/lanre/.opencode/bin:$PATH

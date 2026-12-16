@@ -14,7 +14,8 @@ local options = {
 	cursorline = true,
 	smoothscroll = true,
 	title = true,
-
+	-- project name (cwd) + filename
+	titlestring = "%{expand('%:p:h:t')}/%t%( %M%)", -- tmux/tmux-status
 	breakindent = true,
 	number = true,
 	relativenumber = true,
@@ -39,6 +40,10 @@ local options = {
 
 	splitkeep = "screen",
 	confirm = true,
+
+	-- Configure how new splits should be opened
+	splitright = true,
+	splitbelow = true,
 }
 
 for k, v in pairs(options) do

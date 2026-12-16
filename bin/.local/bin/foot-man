@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
-topic=$(tr -d '[:space:]')
-[ -z "$topic" ] && exit 0
+# -----------------------------------------------------------------------------
+# foot-man (open a man page for the selected word/command)
+# -----------------------------------------------------------------------------
+# INPUT
+#   Reads the selected text from stdin (foot pipe-selected binding).
+#
+# BEHAVIOR
+#   - Trims whitespace
+#   - Uses the first token as the man topic
+#   - Opens `man` in a new footclient window
+#
+# TIP
+#   Select a command name (like "rsync" or "git-rebase") and hit the binding.
+# -----------------------------------------------------------------------------
 
-export MANPAGER="less -R"
-exec footclient -e man "$topic"
+set -euo pipefail
+
+# Read selection from stdin and collapse surrounding whitespace.
+topic=$(tr -d '\r' | tr '\n' ' ' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+
+# If multiple words were selected, use the first token as the man page topic.
+topic=${topic%% *}
+
+[ -n "$topic" ] || exit 0
+
+export MANPAGER="${MANPAGER:-less -R}"
+exec footclient --app-id=foot-popup -e man "$topic"

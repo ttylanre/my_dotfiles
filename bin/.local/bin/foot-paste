@@ -1,26 +1,54 @@
 #!/usr/bin/env bash
-# Upload last command output to paste.rs, choose a file extension via fuzzel, copy the URL.
-# Delete a paste with: curl -X DELETE https://paste.rs/<paste-id>
-f=$(mktemp) || exit 1
-trap 'rm -f "$f"' EXIT
+# -----------------------------------------------------------------------------
+# foot-paste (upload last command output to paste.rs)
+# -----------------------------------------------------------------------------
+# WHAT THIS DOES
+#   - Reads stdin (usually the last command output from foot's pipe binding)
+#   - Strips ANSI color codes
+#   - Lets you pick a file extension (syntax hint) via fuzzel
+#   - Uploads to https://paste.rs
+#   - Copies the final URL to clipboard and sends a notification
+#
+# DELETE A PASTE (paste.rs supports this)
+#   curl -X DELETE https://paste.rs/<paste-id>
+#
+# NOTES
+#   - If upload fails, the error text is shown in a notification.
+#   - Requires network access and curl.
+# -----------------------------------------------------------------------------
 
-# Strip ANSI escape codes
-sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g' > "$f"
+set -euo pipefail
 
-if [ ! -s "$f" ]; then
+tmp="$(mktemp "${TMPDIR:-/tmp}/foot-paste.XXXXXX")"
+cleanup() { rm -f -- "$tmp"; }
+trap cleanup EXIT
+
+# Strip ANSI escape codes so the paste is readable.
+sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' > "$tmp"
+
+if [ ! -s "$tmp" ]; then
   notify-send "paste.rs" "No command output captured"
   exit 1
 fi
 
-ext=$(printf 'txt\nsh\npy\nrs\njson\nyaml\ndiff\nlog\n' | fuzzel --dmenu --prompt 'paste.rs ext> ')
-[ -z "$ext" ] && exit 0
+ext=$(printf 'txt\nsh\nbash\nzsh\npy\nrs\ngo\njs\nts\njson\nyaml\ntoml\ndiff\nlog\nmd\n' \
+  | fuzzel --dmenu --prompt 'paste.rs ext> ' --width 30 --lines 12)
 
-url=$(curl -sS --data-binary @"$f" https://paste.rs 2>&1 | tr -d '\r\n')
+# Cancelled picker -> no-op.
+[ -n "${ext:-}" ] || exit 0
+
+# Upload raw bytes. paste.rs returns the URL.
+url=$(curl -fsS --data-binary @"$tmp" https://paste.rs 2>&1 | tr -d '\r\n') || {
+  notify-send "paste.rs failed" "$url"
+  exit 1
+}
 
 if [[ "$url" == https://* ]]; then
+  # paste.rs serves plain text by default; appending extension gives syntax hint.
   [ "$ext" != "txt" ] && url="${url}.${ext}"
   printf '%s' "$url" | wl-copy
   notify-send "paste.rs" "Copied: $url"
+  printf '%s\n' "$url"
 else
   notify-send "paste.rs failed" "$url"
   exit 1

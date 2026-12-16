@@ -1,6 +1,10 @@
 #!/bin/sh
 # usage: tmux-notify <bell|silence> <window_id>
+export LC_ALL=C.UTF-8
 kind=$1 wid=$2
+
+# Escape Pango markup characters for dunst/mako
+esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 
 # Name goes last so a "|" in a window name can't break the split
 info=$(tmux display -p -t "$wid" \
@@ -8,6 +12,11 @@ info=$(tmux display -p -t "$wid" \
 IFS='|' read -r sess idx active cmd name <<EOF
 $info
 EOF
+
+# Read AND clear the zsh-provided record first, so skipped notifications
+# (focus/debounce below) can never leave a stale one behind.
+lastcmd=$(tmux display -p -t "$wid" '#{@last_cmd}')
+[ -n "$lastcmd" ] && tmux set -wqu -t "$wid" @last_cmd
 
 # Skip if you're already looking at it: window is active AND the terminal has focus
 if [ "$active" = 1 ] && tmux list-clients -t "$sess" -F '#{client_flags}' | grep -q focused; then
@@ -21,33 +30,50 @@ last=$(cat "$stamp" 2>/dev/null || echo 0)
 [ $((now - last)) -lt 5 ] && exit 0
 echo "$now" >"$stamp"
 
-# Context: last non-empty line on the window's active pane, trimmed and capped at 80 chars
-tail=$(tmux capture-pane -p -t "$wid" 2>/dev/null | awk '
-	/[^[:space:]]/ { line = $0 }
-	END {
-		gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-		if (length(line) > 80) line = substr(line, 1, 77) "..."
-		printf "%s", line
-	}
-')
-
-# Notification icon: freedesktop theme names, so it follows your icon theme
 case $kind in
 silence)
 	icon="appointment-soon"
 	glyph="󰒲"
 	title="tmux: $name went quiet"
 	urgency=low
+	tail=""
 	;;
 *)
 	icon="dialog-information"
 	glyph="󰂞"
 	title="tmux: $name needs you"
 	urgency=normal
+	tail=""
+	if [ -n "$lastcmd" ]; then
+		# zsh told us exactly what ran: rc|seconds|command line
+		IFS='|' read -r rc secs line <<EOF
+$lastcmd
+EOF
+		cmd=${line%% *}
+		tail="${secs}s"
+		if [ "$rc" = 0 ]; then
+			glyph="󰄬"
+			title="$line finished"
+		else
+			glyph="󰅚"
+			title="$line failed ($rc)"
+			urgency=critical
+		fi
+	else
+		# Program rang the bell itself: fall back to the last non-empty screen line
+		tail=$(tmux capture-pane -p -t "$wid" 2>/dev/null | awk '
+			/[^[:space:]]/ { line = $0 }
+			END {
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+				if (length(line) > 80) line = substr(line, 1, 77) "..."
+				printf "%s", line
+			}
+		')
+	fi
 	;;
 esac
 
-# Glyph per running command, shown in front of the body line
+# Glyph per command, shown in front of the body line
 case $cmd in
 nvim | vim) cglyph="" ;;
 git | lazygit) cglyph="󰊢" ;;
@@ -57,16 +83,14 @@ cargo | make | npm | pnpm | go) cglyph="" ;;
 *) cglyph="" ;;
 esac
 
-# Build body without stray spaces (when cglyph is empty) or a trailing newline (when tail is empty)
 body="$sess:$idx ($cmd)"
 [ -n "$cglyph" ] && body="$cglyph  $body"
 [ -n "$tail" ] && body="$body
 $tail"
 
-# Exit silently on headless/Termux environments where notify-send isn't installed
 command -v notify-send >/dev/null 2>&1 || exit 0
 
 notify-send -a tmux -u "$urgency" -i "$icon" \
 	-h "string:x-canonical-private-synchronous:tmux-$wid" \
 	-h "string:x-dunst-stack-tag:tmux-$wid" \
-	"$glyph  $title" "$body"
+	"$glyph  $(esc "$title")" "$(esc "$body")"
